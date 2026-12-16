@@ -8,6 +8,7 @@ TWILIO_API_KEY_SID=
 TWILIO_API_KEY_SECRET=
 GROQ_API_KEY=
 GEMINI_API_KEY=
+# Minimum 16 characters required to enable WebRTC / outbound access endpoints
 JUDGE_ACCESS_CODE=
 CALLER_HASH_SALT=
 OUTBOUND_ENABLED=false

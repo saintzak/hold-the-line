@@ -8,38 +8,39 @@ Instead of putting an AI behind a standard support hotline, **Hold the Line** pu
 
 - **Track:** Track 2 — The Voice-First NPC (with practical dispatch call-control training impact)
 - **Twilio Primitives:** `ConversationRelay` (`<Connect><ConversationRelay>` WebSocket JSON stream, `interruptible="speech"`, `dtmfDetection="true"`, `hints`, `<Parameter>`), `<Gather>` 6-digit board linking, `Twilio Voice JS SDK` browser calling, Programmable Voice TwiML
-- **Runtime:** Cloudflare Workers + SQLite-backed Durable Objects (`CallSessionDO` per board session, `BudgetGuardDO` for concurrency, daily minute caps, and abuse protection) + React 19 + Tailwind CSS v4
+- **Workstation Console:** Two-pane PSAP dispatch desk featuring a municipal CAD street map with smooth unit staging/release progression, a time-coded Voice Log with `CUT +Xs` splice marks and `UNSAID` caller remainders, a dual-channel `VOICE`/`DTMF` Signal Tape, and self-hosted IBM Plex typography
+- **Runtime:** Cloudflare Workers + SQLite-backed Durable Objects (`CallSessionDO` per board session with WebSocket Hibernation metadata and `ping`/`pong` auto-response, `BudgetGuardDO` for concurrency, daily caps, and atomic IP/global auth throttling) + React 19 + Tailwind CSS v4
 - **Scenarios (3 Replayable 90-120s Shifts):**
-  1. `10-70 ALFA` — Apartment Kitchen Grease Fire (`418 Oak Street, Apt 4B`, stop water pour)
-  2. `10-50 BRAVO` — Harbor Bridge Blind-Lane Spinout (`Northbound Harbor Bridge, MP 6`, keep seatbelt locked)
-  3. `10-57 CHARLIE` — Missing Child at Redwood Trailhead (`East Boathouse Trail`, hold last-seen perimeter)
+  1. `Kitchen fire` — Apartment Kitchen Grease Fire (`418 Oak Street, Apt 4B`, stop water pour)
+  2. `Disabled vehicle · bridge` — Harbor Bridge Blind-Lane Spinout (`Northbound Harbor Bridge, MP 6`, keep seatbelt locked)
+  3. `Missing child · park` — Missing Child at Redwood Trailhead (`East Boathouse Trail`, hold last-seen perimeter)
 
 ## Architecture
 
 ```
 (A) US PSTN Phone Number  ─► <Gather numDigits="6"> (links optional 6-digit board code)
-(B) Browser WebRTC SDK    ─┼─► BudgetGuardDO (max 3 concurrent, 45 min/day, balance floor)
+(B) Browser WebRTC SDK    ─┼─► BudgetGuardDO (concurrency, 45m/day cap, atomic auth limits)
 (C) Optional US Outbound  ─┘          │
                                       ▼
                         TwiML <Connect><ConversationRelay>
-                                      │ (wss:// /ws/relay + X-Twilio-Signature)
+                                      │ (wss:// /ws/relay + X-Twilio-Signature + mode tag)
                                       ▼
-                       CallSessionDO (1 SQLite Durable Object per board session)
+                       CallSessionDO (SQLite Durable Object + Hibernation persistence)
                          ├── AbortController cancels LLM stream immediately on `interrupt`
-                         ├── Truncates assistant turn verbatim to `utteranceUntilInterrupt`
-                         ├── Deterministic scenario engine + DTMF unit movement (`alarm()`)
-                         └── Broadcasts live state via `/ws/board` to Municipal CAD UI
+                         ├── Records measured cut timestamps & computes `unspokenText` remainder
+                         ├── Question-gated fact extractor + staged unit routing (`alarm()`)
+                         └── Broadcasts live state via `/ws/board` (404/4404 purge recovery)
 ```
 
 ### Dual-Channel Barge-In & Budget Protection
 
-1. **Exact Interrupt Synchronization:** When a caller talks over the AI NPC, ConversationRelay emits `{ "type": "interrupt", "utteranceUntilInterrupt": "..." }`. `CallSessionDO` immediately aborts active token generation and truncates the stored transcript turn to the exact spoken prefix so the model never hallucinates unspoken lines.
-2. **Non-Interrupting DTMF Dispatch:** `<ConversationRelay interruptible="speech" dtmfDetection="true">` allows key presses (`1`, `2`, `3`, `9`) to route Fire, EMS, and Patrol units silently on the CAD map without cutting off caller speech.
+1. **Exact Interrupt Synchronization:** When a dispatcher talks over the AI NPC, ConversationRelay emits `{ "type": "interrupt", "utteranceUntilInterrupt": "..." }`. `CallSessionDO` immediately aborts active token generation, truncates the stored transcript turn verbatim, persists the remaining unvoiced tail (`unspokenText`), and records measured cut timestamps so subsequent LLM responses stay anchored to heard speech.
+2. **Non-Interrupting DTMF Dispatch:** `<ConversationRelay interruptible="speech" dtmfDetection="true">` allows key presses (`1`, `2`, `3`, `9`) to stage Fire, EMS, and Patrol units on the CAD map without cutting off caller speech, holding units at `35%` perimeter progress until the dispatcher locks the incident address.
 3. **Three-Path Judge Testing + Budget Guard:**
    - **Call from phone:** Dial the Twilio US number and optionally enter your 6-digit Board Link Code via `<Gather>` (or press `#` for solo audio). Protected by HMAC-hashed caller quotas, 5-minute call limit, and post-speech idle hangup.
-   - **Call from browser (WebRTC):** Access-code gated `@twilio/voice-sdk` fallback (120s token TTL) for international judges with zero PSTN toll cost.
-   - **Optional US/Canada Outbound (`OUTBOUND_ENABLED=false` by default):** Restricted to standard `+1` North American numbers (`TimeLimit=330`, destination daily cap, rejecting international and high-risk NANP area codes such as `900`, `809`, `876`).
-   - **Global Circuit Breaker:** On-demand (60s cached) Twilio Balance check below `$4.00`, `45 min/day` live cap, `3` max concurrent calls, or `KILL_SWITCH=true` serves a graceful `<Say>` fallback.
+   - **Call from browser (WebRTC):** Access-code gated `@twilio/voice-sdk` fallback (120s token TTL). Enforces a 16-character minimum `JUDGE_ACCESS_CODE` and atomic rate limiting (`10` wrong attempts/IP and `200` global per 15 minutes; valid codes refund their attempt).
+   - **Optional US/Canada Outbound (`OUTBOUND_ENABLED=false` by default):** Restricted to standard `+1` North American numbers (`TimeLimit=330`, destination daily cap, outbound lease reuse across webhook callbacks, rejecting international and high-risk NANP area codes such as `900`, `809`, `876`).
+   - **Global Circuit Breaker:** On-demand (60s cached) Twilio Balance check failing safe below `$4.00`, `45 min/day` live cap, `3` max concurrent calls, `16 KB` WebSocket frame cap, `30/10m` IP session creation limit, or `KILL_SWITCH=true` serves a graceful fallback.
 
 ## Local Setup & Browser Practice Mode
 
@@ -63,17 +64,18 @@ Open the URL printed by `portless` (for example `https://hold-the-line.localhost
 
 ### Optional Live Twilio & LLM Credentials
 
-Copy `.dev.vars.example` to `.dev.vars` (never commit `.dev.vars`) and populate `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `JUDGE_ACCESS_CODE`, `CALLER_HASH_SALT`, and optionally `GROQ_API_KEY` / `GEMINI_API_KEY`. When LLM keys are omitted or exceed the `1,200ms` first-token timeout, the worker falls back automatically to its deterministic character dialogue engine. *(Note: Phase 1 validates the worker, Durable Objects, security guards, and browser WebSocket simulator locally; live Twilio PSTN call verification occurs upon promo upgrade.)*
+Copy `.dev.vars.example` to `.dev.vars` (never commit `.dev.vars`) and populate `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `JUDGE_ACCESS_CODE` (`>= 16` characters), `CALLER_HASH_SALT`, and optionally `GROQ_API_KEY` / `GEMINI_API_KEY`. When LLM keys are omitted or exceed the `1,200ms` first-token timeout, the worker falls back automatically to its deterministic character dialogue engine.
 
 ## Verification
 
-Run type generation & checks, production build, unit tests, and live `wrangler dev` WebSocket end-to-end verification:
+Run type generation & checks, production build, Vitest unit tests, Wrangler WebSocket E2E verification, and Playwright UI geometry tests:
 
 ```bash
 npm run typecheck
 npm run build
 npm test
 node scripts/verify-e2e.mjs
+npm run test:e2e:ui
 ```
 
 ## Disclaimer
