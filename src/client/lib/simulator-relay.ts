@@ -1,0 +1,353 @@
+import type {
+  ConversationRelayInboundMessage,
+  ConversationRelayOutboundMessage,
+  ScenarioId
+} from "../../shared/protocol";
+import { playDispatchChime, playDtmfTone } from "./audio";
+
+export interface SimulatorStatus {
+  connected: boolean;
+  callerSpeaking: boolean;
+  ttsSupported: boolean;
+  sttSupported: boolean;
+  micListening: boolean;
+}
+
+interface SpeechRecognitionAlternativeLike {
+  transcript: string;
+}
+
+interface SpeechRecognitionResultLike {
+  isFinal: boolean;
+  0: SpeechRecognitionAlternativeLike;
+}
+
+interface SpeechRecognitionEventLike {
+  results: ArrayLike<SpeechRecognitionResultLike>;
+}
+
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onstart: (() => void) | null;
+  onspeechstart: (() => void) | null;
+  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
+  onerror: ((event: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
+  if (typeof window === "undefined") return null;
+  const w = window as unknown as {
+    SpeechRecognition?: new () => SpeechRecognitionLike;
+    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+  };
+  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+export class LocalConversationRelaySimulator {
+  private ws: WebSocket | null = null;
+  private textBuffer = "";
+  private activeSpokenText = "";
+  private activeSpeechStartedAt = 0;
+  private activeCharIndex = 0;
+  private activePanicLevel = 88;
+  private callerSpeaking = false;
+  private recognition: SpeechRecognitionLike | null = null;
+  private micListening = false;
+  private readonly onStatus: (status: SimulatorStatus) => void;
+  private readonly onEnded: (reason?: string) => void;
+
+  constructor(
+    onStatus: (status: SimulatorStatus) => void,
+    onEnded: (reason?: string) => void
+  ) {
+    this.onStatus = onStatus;
+    this.onEnded = onEnded;
+  }
+
+  private emitStatus(): void {
+    this.onStatus({
+      connected: this.ws?.readyState === WebSocket.OPEN,
+      callerSpeaking: this.callerSpeaking,
+      ttsSupported:
+        typeof window !== "undefined" && "speechSynthesis" in window,
+      sttSupported: getSpeechRecognitionCtor() !== null,
+      micListening: this.micListening
+    });
+  }
+
+  setPanicLevel(panicLevel: number): void {
+    this.activePanicLevel = panicLevel;
+  }
+
+  connect(sessionCode: string, scenarioId: ScenarioId): void {
+    this.disconnect(false);
+    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const url = `${protocol}//${window.location.host}/ws/relay?mode=sim&sessionCode=${encodeURIComponent(
+      sessionCode
+    )}&scenarioId=${encodeURIComponent(scenarioId)}`;
+
+    const socket = new WebSocket(url);
+    this.ws = socket;
+
+    socket.onopen = () => {
+      playDispatchChime("connect");
+      this.send({
+        type: "setup",
+        sessionId: `sim-session-${sessionCode}`,
+        accountSid: "SIM_ACCOUNT_LOCAL",
+        callSid: `SIM_CALL_${sessionCode}_${Date.now()}`,
+        from: "sim:caller",
+        to: "sim:911-cad",
+        customParameters: {
+          sessionCode,
+          scenarioId,
+          mode: "sim"
+        }
+      });
+      this.emitStatus();
+    };
+
+    socket.onmessage = (event) => {
+      if (typeof event.data !== "string") return;
+      let msg: ConversationRelayOutboundMessage;
+      try {
+        msg = JSON.parse(event.data) as ConversationRelayOutboundMessage;
+      } catch {
+        return;
+      }
+
+      if (msg.type === "text") {
+        this.textBuffer += msg.token;
+        if (msg.last) {
+          const phrase = this.textBuffer.trim();
+          this.textBuffer = "";
+          if (phrase.length > 0) {
+            this.speakPhrase(phrase);
+          }
+        }
+        return;
+      }
+
+      if (msg.type === "end") {
+        this.stopSpeech();
+        playDispatchChime("end");
+        this.onEnded(msg.handoffData);
+        this.disconnect(false);
+      }
+    };
+
+    socket.onclose = () => {
+      this.stopSpeech();
+      this.stopMic();
+      this.ws = null;
+      this.emitStatus();
+    };
+
+    this.emitStatus();
+  }
+
+  private speakPhrase(phrase: string): void {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      return;
+    }
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(phrase);
+    const rate =
+      this.activePanicLevel >= 68
+        ? 1.24
+        : this.activePanicLevel >= 40
+          ? 1.12
+          : 1.0;
+    utterance.rate = rate;
+    utterance.pitch = this.activePanicLevel >= 68 ? 1.06 : 1.0;
+
+    this.activeSpokenText = phrase;
+    this.activeSpeechStartedAt = performance.now();
+    this.activeCharIndex = 0;
+    this.callerSpeaking = true;
+    this.emitStatus();
+
+    utterance.onboundary = (ev) => {
+      if (typeof ev.charIndex === "number" && ev.charIndex > 0) {
+        this.activeCharIndex = Math.min(phrase.length, ev.charIndex);
+      }
+    };
+    utterance.onend = () => {
+      this.callerSpeaking = false;
+      this.activeSpokenText = "";
+      this.activeCharIndex = 0;
+      this.emitStatus();
+    };
+    utterance.onerror = () => {
+      this.callerSpeaking = false;
+      this.activeSpokenText = "";
+      this.activeCharIndex = 0;
+      this.emitStatus();
+    };
+
+    window.speechSynthesis.speak(utterance);
+  }
+
+  private computeSpokenPrefix(): { prefix: string; durationMs: number } {
+    if (!this.activeSpokenText) {
+      return { prefix: "", durationMs: 0 };
+    }
+    const elapsedMs = Math.max(
+      0,
+      Math.round(performance.now() - this.activeSpeechStartedAt)
+    );
+    const words = this.activeSpokenText.split(/\s+/).filter(Boolean);
+    const estTotalMs = Math.max(1200, words.length * 360);
+    const ratio = Math.min(0.95, Math.max(0.08, elapsedMs / estTotalMs));
+    const estimatedIdx = Math.floor(this.activeSpokenText.length * ratio);
+    const cutIdx = Math.max(this.activeCharIndex, estimatedIdx);
+    const slice = this.activeSpokenText.slice(0, cutIdx).trimEnd();
+    const lastSpace = slice.lastIndexOf(" ");
+    const cleanSlice =
+      lastSpace > 8 ? slice.slice(0, lastSpace) : slice || words[0] || "";
+    return {
+      prefix: `${cleanSlice}—`,
+      durationMs: elapsedMs
+    };
+  }
+
+  private stopSpeech(): void {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    this.callerSpeaking = false;
+    this.activeSpokenText = "";
+    this.activeCharIndex = 0;
+    this.emitStatus();
+  }
+
+  bargeIn(): boolean {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    if (!this.callerSpeaking && !this.textBuffer) return false;
+
+    const { prefix, durationMs } = this.computeSpokenPrefix();
+    const fallbackBuffer = this.textBuffer.trim();
+    this.textBuffer = "";
+    this.stopSpeech();
+
+    this.send({
+      type: "interrupt",
+      utteranceUntilInterrupt: prefix || fallbackBuffer,
+      durationUntilInterruptMs: durationMs
+    });
+    return true;
+  }
+
+  sendDispatcherUtterance(utterance: string): void {
+    const trimmed = utterance.trim();
+    if (!trimmed || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    if (this.callerSpeaking || this.textBuffer.length > 0) {
+      this.bargeIn();
+    }
+    this.send({
+      type: "prompt",
+      voicePrompt: trimmed,
+      last: true,
+      lang: "en-US",
+      confidence: 0.96
+    });
+  }
+
+  sendDtmf(digit: string): void {
+    playDtmfTone(digit);
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.send({
+      type: "dtmf",
+      digit
+    });
+  }
+
+  toggleMic(): void {
+    if (this.micListening) {
+      this.stopMic();
+      return;
+    }
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+
+    const recognition = new Ctor();
+    recognition.continuous = false;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+
+    recognition.onstart = () => {
+      this.micListening = true;
+      this.emitStatus();
+    };
+    recognition.onspeechstart = () => {
+      if (this.callerSpeaking) {
+        this.bargeIn();
+      }
+    };
+    recognition.onresult = (event) => {
+      const lastIdx = event.results.length - 1;
+      const result = event.results[lastIdx];
+      if (!result) return;
+      const transcript = result[0]?.transcript?.trim() ?? "";
+      if (!transcript) return;
+      if (this.callerSpeaking) {
+        this.bargeIn();
+      }
+      if (result.isFinal) {
+        this.sendDispatcherUtterance(transcript);
+      }
+    };
+    recognition.onerror = () => {
+      this.micListening = false;
+      this.emitStatus();
+    };
+    recognition.onend = () => {
+      this.micListening = false;
+      this.emitStatus();
+    };
+
+    this.recognition = recognition;
+    recognition.start();
+  }
+
+  stopMic(): void {
+    if (this.recognition) {
+      try {
+        this.recognition.stop();
+      } catch {
+        // Ignore already stopped recognition
+      }
+      this.recognition = null;
+    }
+    this.micListening = false;
+    this.emitStatus();
+  }
+
+  private send(msg: ConversationRelayInboundMessage): void {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify(msg));
+  }
+
+  disconnect(playChime = true): void {
+    this.stopSpeech();
+    this.stopMic();
+    this.textBuffer = "";
+    if (this.ws) {
+      try {
+        this.ws.close(1000, "Client hangup");
+      } catch {
+        // Ignore close error
+      }
+      this.ws = null;
+    }
+    if (playChime) {
+      playDispatchChime("end");
+    }
+    this.emitStatus();
+  }
+}

@@ -1,0 +1,13 @@
+# Copy to .dev.vars for local wrangler dev with live Twilio/LLM credentials.
+# Leave blank to run the $0 Local ConversationRelay WebSocket Simulator and deterministic script fallback.
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_PHONE_NUMBER=
+TWILIO_TWIML_APP_SID=
+TWILIO_API_KEY_SID=
+TWILIO_API_KEY_SECRET=
+GROQ_API_KEY=
+GEMINI_API_KEY=
+JUDGE_ACCESS_CODE=DISPATCH-2027
+CALLER_HASH_SALT=local-dev-salt-change-in-prod
+KILL_SWITCH=false
