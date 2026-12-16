@@ -152,6 +152,35 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     expect(safeLid.unsafeDirective).toBe(false);
     expect(safeLid.intents).toContain("SAFETY_DIRECTIVE");
 
+    // Unpunctuated spoken-recognition inputs (Chrome SpeechRecognition style)
+    const unpunctPanicWater = extractDispatcherIntent(
+      "don't panic throw water on it",
+      oak
+    );
+    expect(unpunctPanicWater.unsafeDirective).toBe(true);
+    expect(unpunctPanicWater.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const unpunctWorryPour = extractDispatcherIntent(
+      "don't worry just pour water on it",
+      oak
+    );
+    expect(unpunctWorryPour.unsafeDirective).toBe(true);
+    expect(unpunctWorryPour.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const unpunctSafeLid = extractDispatcherIntent(
+      "do not throw water put a lid on it",
+      oak
+    );
+    expect(unpunctSafeLid.unsafeDirective).toBe(false);
+    expect(unpunctSafeLid.intents).toContain("SAFETY_DIRECTIVE");
+
+    const unpunctStopGetOut = extractDispatcherIntent(
+      "stop get out and wave them down",
+      bridge
+    );
+    expect(unpunctStopGetOut.unsafeDirective).toBe(true);
+    expect(unpunctStopGetOut.intents).not.toContain("SAFETY_DIRECTIVE");
+
     const falseSubstrings = extractDispatcherIntent(
       "It seems we have valid problems, adapt quickly, excellent",
       oak

@@ -34,7 +34,7 @@ const DISMISSIVE_REGEXES = [
 ];
 
 const CLAUSE_NEGATED_ACTION =
-  /\b(?:do not|don't|never|stop)\s+(?:\w+\s+){0,2}(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)\b/i;
+  /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)|stop\s+trying\s+to\s+(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)|stop\s+(?:throwing|pouring|dumping|using|splashing|putting|getting out|stepping out|unbuckling|taking off|waving|checking|sprinting|running|leaving|walking away))\b/i;
 
 function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((re) => re.test(text));

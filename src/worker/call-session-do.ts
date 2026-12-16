@@ -199,7 +199,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         if (
           modeParam === "sim" &&
           existing.mode !== "sim" &&
-          existing.status !== "COMPLETED"
+          (existing.status !== "COMPLETED" ||
+            this.ctx.getWebSockets("relay").length > 0)
         ) {
           return new Response(
             "Simulator cannot attach to a live telephony session.",

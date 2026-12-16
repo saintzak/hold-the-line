@@ -193,14 +193,24 @@ export default {
 
       const guard = getBudgetGuardStub(env);
       let linkCode = generateNumericLinkCode();
+      let linkRegistered = false;
       for (let attempt = 0; attempt < 5; attempt++) {
         const registered = await guard.registerBoardLink(
           linkCode,
           boardId,
           scenarioId
         );
-        if (registered) break;
+        if (registered) {
+          linkRegistered = true;
+          break;
+        }
         linkCode = generateNumericLinkCode();
+      }
+      if (!linkRegistered) {
+        return Response.json(
+          { error: "Unable to allocate unique board link code; please retry." },
+          { status: 503 }
+        );
       }
 
       const stub = getSessionStub(env, boardId);

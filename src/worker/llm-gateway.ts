@@ -315,11 +315,14 @@ export async function streamCallerReply(params: {
     if (ok || signal.aborted) return "gemini";
   }
 
-  let fallbackText = plan.deterministicReply;
+  let fallbackText = normalizeForSpeech(plan.deterministicReply);
   if (prefixEmitted && plan.requiredPhrases.length > 0) {
-    const prefix = formatRequiredFactsPrefix(plan.requiredPhrases);
-    if (fallbackText.startsWith(prefix)) {
-      fallbackText = fallbackText.slice(prefix.length);
+    const rawPrefix = `${plan.requiredPhrases.join(", ")}—`;
+    const normalizedPrefix = formatRequiredFactsPrefix(plan.requiredPhrases);
+    if (fallbackText.startsWith(normalizedPrefix)) {
+      fallbackText = fallbackText.slice(normalizedPrefix.length);
+    } else if (fallbackText.startsWith(rawPrefix)) {
+      fallbackText = fallbackText.slice(rawPrefix.length);
     }
   }
   await streamTextChunks(fallbackText, signal, chunkDelayMs, onToken);

@@ -80,7 +80,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     arrivalClosingLine:
       "Wait—I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
     safetyRegexes: [
-      /\b(?:do not|don't|never|stop)\s+(?:\w+\s+){0,2}(?:throw|pour|put|use|splash|dump)\b[^,;.!?]{0,25}\bwater\b/i,
+      /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:throw|pour|put|use|splash|dump)|stop\s+(?:trying\s+to\s+(?:throw|pour|put|use|splash|dump)|throwing|pouring|putting|using|splashing|dumping))\b[^,;.!?]{0,25}\bwater\b/i,
       /\b(?:no|never)\s+water\b/i,
       /\b(lid|cover|smother|baking soda|turn off|shut off|kill the burner|step back|get outside|evacuate)\b/i
     ],
@@ -218,7 +218,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     arrivalClosingLine:
       "Wait—flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
     safetyRegexes: [
-      /\b(?:do not|don't|never|stop)\s+(?:\w+\s+){0,2}(?:get out|step out|unbuckle|leave the car)\b/i,
+      /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:get out|step out|unbuckle|leave the car)|stop\s+(?:trying\s+to\s+(?:get out|step out|unbuckle|leave the car)|getting out|stepping out|unbuckling|leaving the car))\b/i,
       /\b(seatbelt|seat belt|buckle|buckled|stay inside|stay in the car|hazards?|flashers?)\b/i
     ],
     unsafeRegexes: [
@@ -352,7 +352,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     arrivalClosingLine:
       "Wait—Patrol 22 just pulled up at the boathouse gate and the officer has eyes on a yellow jacket by the picnic shelter! He is safe!",
     safetyRegexes: [
-      /\b(?:do not|don't|never|stop)\s+(?:\w+\s+){0,2}(?:leave|wander|run|sprint|walk away)\b/i,
+      /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:leave|wander|run|sprint|walk away)|stop\s+(?:trying\s+to\s+(?:leave|wander|run|sprint|walk away)|leaving|wandering|running|sprinting|walking away))\b/i,
       /\b(stay put|stay right there|wait at|stay where you are|remain at|boathouse sign|kiosk)\b/i
     ],
     unsafeRegexes: [
