@@ -5,6 +5,17 @@ export interface LlmGatewayEnv {
   GEMINI_API_KEY?: string;
 }
 
+const PROVIDER_COOLDOWN_MS = 60_000;
+const providerCooldowns = {
+  groqUntil: 0,
+  geminiUntil: 0
+};
+
+export function resetProviderCooldowns(): void {
+  providerCooldowns.groqUntil = 0;
+  providerCooldowns.geminiUntil = 0;
+}
+
 export function normalizeForSpeech(text: string): string {
   return text
     .replace(/\b(\d{3})-(\d{4})\b/g, "$1, $2")
@@ -39,12 +50,29 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+function ensureRequiredFactsPrepend(
+  plan: CallerTurnPlan,
+  onToken: (token: string, last: boolean) => void
+): Set<string> {
+  const emitted = new Set<string>();
+  for (const phrase of plan.requiredPhrases) {
+    const normalizedPhrase = normalizeForSpeech(phrase);
+    onToken(`${normalizedPhrase}—`, false);
+    emitted.add(phrase);
+  }
+  return emitted;
+}
+
 async function tryGroqStream(
   apiKey: string,
   plan: CallerTurnPlan,
   signal: AbortSignal,
   onToken: (token: string, last: boolean) => void
 ): Promise<boolean> {
+  if (Date.now() < providerCooldowns.groqUntil) {
+    return false;
+  }
+
   const ttftController = new AbortController();
   const combinedSignal = AbortSignal.any([signal, ttftController.signal]);
   let receivedFirstToken = false;
@@ -76,6 +104,9 @@ async function tryGroqStream(
 
     if (!res.ok || !res.body) {
       clearTimeout(ttftTimer);
+      if (res.status === 429 || res.status >= 500) {
+        providerCooldowns.groqUntil = Date.now() + PROVIDER_COOLDOWN_MS;
+      }
       return false;
     }
 
@@ -95,8 +126,10 @@ async function tryGroqStream(
         if (!line.startsWith("data:")) continue;
         const payload = line.slice(5).trim();
         if (payload === "[DONE]") {
-          onToken("", true);
           clearTimeout(ttftTimer);
+          if (receivedFirstToken) {
+            onToken("", true);
+          }
           return receivedFirstToken;
         }
         try {
@@ -108,6 +141,7 @@ async function tryGroqStream(
             if (!receivedFirstToken) {
               receivedFirstToken = true;
               clearTimeout(ttftTimer);
+              ensureRequiredFactsPrepend(plan, onToken);
             }
             onToken(chunk, false);
           }
@@ -135,6 +169,10 @@ async function tryGeminiStream(
   signal: AbortSignal,
   onToken: (token: string, last: boolean) => void
 ): Promise<boolean> {
+  if (Date.now() < providerCooldowns.geminiUntil) {
+    return false;
+  }
+
   const ttftController = new AbortController();
   const combinedSignal = AbortSignal.any([signal, ttftController.signal]);
   let receivedFirstToken = false;
@@ -145,12 +183,14 @@ async function tryGeminiStream(
   }, 1200);
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse&key=${encodeURIComponent(
-      apiKey
-    )}`;
+    const endpoint =
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse";
     const res = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey
+      },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: plan.systemPrompt }] },
         contents: [{ role: "user", parts: [{ text: plan.userPrompt }] }],
@@ -161,6 +201,9 @@ async function tryGeminiStream(
 
     if (!res.ok || !res.body) {
       clearTimeout(ttftTimer);
+      if (res.status === 429 || res.status >= 500) {
+        providerCooldowns.geminiUntil = Date.now() + PROVIDER_COOLDOWN_MS;
+      }
       return false;
     }
 
@@ -191,6 +234,7 @@ async function tryGeminiStream(
             if (!receivedFirstToken) {
               receivedFirstToken = true;
               clearTimeout(ttftTimer);
+              ensureRequiredFactsPrepend(plan, onToken);
             }
             onToken(chunk, false);
           }

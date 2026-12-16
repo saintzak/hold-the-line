@@ -23,6 +23,7 @@ export type DispatcherIntent =
   | "ASK_LOCATION"
   | "ASK_CALLBACK"
   | "SAFETY_DIRECTIVE"
+  | "UNSAFE_DIRECTIVE"
   | "CALM_REASSURE"
   | "ASK_HAZARD"
   | "STATUS_UPDATE"
@@ -115,7 +116,8 @@ export interface ScenarioSummary {
 }
 
 export interface SessionSnapshot {
-  sessionCode: string;
+  boardId: string;
+  linkCode: string;
   scenarioId: ScenarioId;
   scenarioCode: string;
   scenarioTitle: string;
@@ -124,11 +126,15 @@ export interface SessionSnapshot {
   mode: SessionMode;
   startedAtMs: number | null;
   lastActivityAtMs: number | null;
+  speakingUntilMs: number | null;
+  pendingEndAtMs: number | null;
   elapsedMs: number;
   panicLevel: number;
   controlTakenAtMs: number | null;
   interruptCount: number;
   silencePromptsSent: number;
+  llmTurnCount: number;
+  lastTurnInterruptedWithoutPrompt: boolean;
   facts: Record<FactKey, FactStatus>;
   units: UnitState[];
   dtmfLog: DtmfEvent[];
@@ -221,8 +227,7 @@ export interface ConfigStatusResponse {
   simulatorReady: boolean;
   pstnConfigured: boolean;
   webrtcConfigured: boolean;
-  outboundConfigured: boolean;
-  llmProvider: "groq" | "gemini" | "scripted-fallback";
+  outboundEnabled: boolean;
   killSwitchActive: boolean;
   phoneNumberDisplay: string | null;
   scenarios: ScenarioSummary[];

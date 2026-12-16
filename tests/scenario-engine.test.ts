@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScenarioId } from "../src/shared/protocol";
+import { extractDispatcherIntent } from "../src/worker/intent-extractor";
 import { normalizeForSpeech } from "../src/worker/llm-gateway";
 import {
   IDLE_HANGUP_MS,
@@ -12,17 +13,22 @@ import {
   createInitialState,
   startSession
 } from "../src/worker/scenario-engine";
+import { getScenario } from "../src/worker/scenarios";
 
 function runScriptedShift(scenarioId: ScenarioId, primaryDigit: string) {
   const t0 = 1_700_000_000_000;
-  let state = createInitialState("TEST", scenarioId, "sim", t0);
+  let state = createInitialState(
+    "board-test-00000001",
+    "482910",
+    scenarioId,
+    "sim",
+    t0
+  );
   const started = startSession(state, "sim", t0);
   state = started.state;
 
-  // Barge in cleanly at 2.15s with verbatim utteranceUntilInterrupt
   state = applyInterrupt(state, "There's smoke every—", 2150, t0 + 2150);
 
-  // Ask location + issue scenario safety directive + confirm callback
   const p1 = applyDispatcherPrompt(
     state,
     scenarioId === "grease-fire-oak"
@@ -43,7 +49,6 @@ function runScriptedShift(scenarioId: ScenarioId, primaryDigit: string) {
 
   state = applyDtmf(state, primaryDigit, t0 + 8000);
 
-  // Advance clock second by second until primary unit arrives
   let now = t0 + 9000;
   for (let sec = 0; sec < 25; sec++) {
     const tick = applyTick(state, now);
@@ -55,10 +60,16 @@ function runScriptedShift(scenarioId: ScenarioId, primaryDigit: string) {
   return state;
 }
 
-describe("Scenario engine determinism, barge-in & timeouts", () => {
+describe("Scenario engine determinism, barge-in, intent matching & timeouts", () => {
   it("truncates active caller turn verbatim on interrupt and records control timestamp", () => {
     const t0 = 1_700_000_000_000;
-    const base = createInitialState("ABCD", "grease-fire-oak", "sim", t0);
+    const base = createInitialState(
+      "board-test-00000002",
+      "123456",
+      "grease-fire-oak",
+      "sim",
+      t0
+    );
     const { state: active } = startSession(base, "sim", t0);
 
     const interrupted = applyInterrupt(
@@ -76,6 +87,87 @@ describe("Scenario engine determinism, barge-in & timeouts", () => {
     expect(interrupted.controlTakenAtMs).toBe(2150);
     expect(interrupted.interruptCount).toBe(1);
     expect(interrupted.activeCallerTurnId).toBeNull();
+  });
+
+  it("raises panic on repeated empty interrupts without a dispatcher prompt", () => {
+    const t0 = 1_700_000_000_000;
+    const base = createInitialState(
+      "board-test-00000003",
+      "123456",
+      "grease-fire-oak",
+      "sim",
+      t0
+    );
+    let state = startSession(base, "sim", t0).state;
+    state = applyInterrupt(state, "Oh god—", 1200, t0 + 1200);
+    const panicAfterFirst = state.panicLevel;
+
+    state = applyInterrupt(state, "", 200, t0 + 1800);
+    expect(state.panicLevel).toBeGreaterThan(panicAfterFirst);
+    expect(state.interruptCount).toBe(2);
+  });
+
+  it("blocks false substring matches and catches unsafe grease-fire directives", () => {
+    const oak = getScenario("grease-fire-oak");
+
+    const dontKnow = extractDispatcherIntent("I don't know", oak);
+    expect(dontKnow.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const unsafeWater = extractDispatcherIntent(
+      "Yes, throw the water right on it!",
+      oak
+    );
+    expect(unsafeWater.unsafeDirective).toBe(true);
+    expect(unsafeWater.intents).toContain("UNSAFE_DIRECTIVE");
+    expect(unsafeWater.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const falseSubstrings = extractDispatcherIntent(
+      "It seems we have valid problems, adapt quickly, excellent",
+      oak
+    );
+    expect(falseSubstrings.intents).not.toContain("STATUS_UPDATE");
+    expect(falseSubstrings.intents).not.toContain("ASK_LOCATION");
+    expect(falseSubstrings.intents).not.toContain("ASK_CALLBACK");
+    expect(falseSubstrings.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const t0 = 1_700_000_000_000;
+    let state = createInitialState(
+      "board-test-00000004",
+      "123456",
+      "grease-fire-oak",
+      "sim",
+      t0
+    );
+    state = startSession(state, "sim", t0).state;
+    const initialPanic = state.panicLevel;
+    const afterUnsafe = applyDispatcherPrompt(
+      state,
+      "Yes, throw the water on it!",
+      t0 + 2000
+    ).state;
+    expect(afterUnsafe.facts.safetyDirective.unlocked).toBe(false);
+    expect(afterUnsafe.panicLevel).toBeGreaterThanOrEqual(initialPanic);
+  });
+
+  it("forces newly unlocked facts into requiredPhrases and deterministic replies", () => {
+    const t0 = 1_700_000_000_000;
+    let state = createInitialState(
+      "board-test-00000005",
+      "123456",
+      "grease-fire-oak",
+      "sim",
+      t0
+    );
+    state = startSession(state, "sim", t0).state;
+    const res = applyDispatcherPrompt(
+      state,
+      "What is your exact address and callback phone number?",
+      t0 + 2000
+    );
+    expect(res.plan?.requiredPhrases).toContain("418 Oak Street, Apartment 4B");
+    expect(res.plan?.requiredPhrases).toContain("555-0148");
+    expect(res.plan?.deterministicReply).toContain("418 Oak Street, Apartment 4B");
+    expect(res.plan?.deterministicReply).toContain("555-0148");
   });
 
   it("produces identical Grade S debrief JSON across 10 deterministic golden runs", () => {
@@ -98,7 +190,7 @@ describe("Scenario engine determinism, barge-in & timeouts", () => {
     }
   });
 
-  it("completes all 3 scenarios end-to-end with unit arrival", () => {
+  it("completes all 3 scenarios end-to-end with unit arrival and schedules delayed end", () => {
     const oak = runScriptedShift("grease-fire-oak", "1");
     const bridge = runScriptedShift("bridge-collision-harbor", "3");
     const redwood = runScriptedShift("lost-child-redwood", "3");
@@ -106,36 +198,68 @@ describe("Scenario engine determinism, barge-in & timeouts", () => {
     expect(oak.debrief?.totalScore).toBe(100);
     expect(bridge.debrief?.totalScore).toBe(100);
     expect(redwood.debrief?.totalScore).toBe(100);
+    expect(oak.pendingEndAtMs).not.toBeNull();
+
+    const beforeEnd = applyTick(oak, (oak.pendingEndAtMs ?? 0) - 500);
+    expect(beforeEnd.shouldSendEnd).toBe(false);
+
+    const atEnd = applyTick(oak, (oak.pendingEndAtMs ?? 0) + 100);
+    expect(atEnd.shouldSendEnd).toBe(true);
+    expect(atEnd.state.pendingEndAtMs).toBeNull();
   });
 
-  it("emits silence pressure at 9s and closes idle line at 25s", () => {
+  it("protects speakingUntilMs before counting silence and idle hangup", () => {
     const t0 = 1_700_000_000_000;
-    const base = createInitialState("IDLE", "grease-fire-oak", "sim", t0);
-    let state = startSession(base, "sim", t0).state;
-    state = applyInterrupt(state, "Oh god please—", 1200, t0 + 1200);
+    const base = createInitialState(
+      "board-test-00000006",
+      "123456",
+      "grease-fire-oak",
+      "pstn",
+      t0
+    );
+    const { state: active } = startSession(base, "pstn", t0);
+    active.activeCallerTurnId = null;
+    active.speakingUntilMs = t0 + 18_000;
 
-    const silenceTick = applyTick(state, t0 + 1200 + SILENCE_PRESSURE_MS);
+    // At 9s after setup, caller is still speaking (speakingUntilMs = 18s), so NO silence prompt fires
+    const duringSpeech = applyTick(active, t0 + SILENCE_PRESSURE_MS);
+    expect(duringSpeech.unpromptedSpeech).toBeNull();
+    expect(duringSpeech.state.silencePromptsSent).toBe(0);
+
+    // At 25s after setup (only 7s after speech ended), NO idle hangup fires
+    const sevenAfterSpeech = applyTick(duringSpeech.state, t0 + IDLE_HANGUP_MS);
+    expect(sevenAfterSpeech.completed).toBe(false);
+
+    // At 9s after speech ended (t0 + 18s + 9s = 27s), first silence prompt fires
+    const silenceTick = applyTick(
+      sevenAfterSpeech.state,
+      t0 + 18_000 + SILENCE_PRESSURE_MS
+    );
     expect(silenceTick.unpromptedSpeech?.text.length).toBeGreaterThan(10);
     expect(silenceTick.state.silencePromptsSent).toBe(1);
-    expect(silenceTick.completed).toBe(false);
 
-    const hangupTick = applyTick(
-      silenceTick.state,
-      t0 + 1200 + IDLE_HANGUP_MS
-    );
+    // At 25s after the silence prompt's own speaking window ends, idle hangup fires
+    const anchor = silenceTick.state.speakingUntilMs ?? t0 + 27_000;
+    const hangupTick = applyTick(silenceTick.state, anchor + IDLE_HANGUP_MS);
     expect(hangupTick.completed).toBe(true);
-    expect(hangupTick.state.status).toBe("COMPLETED");
     expect(hangupTick.state.completionReason).toBe("IDLE_TIMEOUT");
   });
 
-  it("enforces hard 5-minute call cap", () => {
+  it("enforces hard 5-minute call cap and emits spoken debrief", () => {
     const t0 = 1_700_000_000_000;
-    const base = createInitialState("CAP1", "grease-fire-oak", "sim", t0);
+    const base = createInitialState(
+      "board-test-00000007",
+      "123456",
+      "grease-fire-oak",
+      "sim",
+      t0
+    );
     const state = startSession(base, "sim", t0).state;
 
     const capped = applyTick(state, t0 + MAX_CALL_DURATION_MS);
     expect(capped.completed).toBe(true);
     expect(capped.state.completionReason).toBe("MAX_DURATION");
+    expect(capped.unpromptedSpeech?.text).toContain("Grade");
   });
 
   it("normalizes phone numbers cleanly for speech synthesis", () => {

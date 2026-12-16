@@ -41,7 +41,7 @@ function encodeBase64Url(input: string | Uint8Array): string {
     .replace(/=+$/g, "");
 }
 
-function constantTimeStringEqual(a: string, b: string): boolean {
+export function constantTimeStringEqual(a: string, b: string): boolean {
   const aBytes = new TextEncoder().encode(a);
   const bBytes = new TextEncoder().encode(b);
   if (aBytes.length !== bBytes.length) {
@@ -102,10 +102,22 @@ export async function validateTwilioSignature(
   return constantTimeStringEqual(expected, signatureHeader.trim());
 }
 
-export async function hashCallerId(callerId: string, salt: string): Promise<string> {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(`${salt}:${callerId.trim()}`)
+export async function hashCallerId(
+  callerId: string,
+  secretKey: string
+): Promise<string> {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secretKey),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"]
+  );
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    encoder.encode(callerId.trim())
   );
   const bytes = new Uint8Array(digest);
   return Array.from(bytes)
@@ -136,7 +148,7 @@ export async function mintTwilioVoiceAccessToken(params: {
   nowSeconds?: number;
 }): Promise<string> {
   const now = params.nowSeconds ?? Math.floor(Date.now() / 1000);
-  const ttl = params.ttlSeconds ?? 900;
+  const ttl = params.ttlSeconds ?? 120;
 
   const header = {
     typ: "JWT",

@@ -7,7 +7,7 @@
     "dev": "portless node scripts/dev.mjs",
     "dev:direct": "node scripts/dev.mjs",
     "build": "vite build",
-    "typecheck": "tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "typecheck": "wrangler types && tsc -p tsconfig.client.json --noEmit && tsc -p tsconfig.worker.json --noEmit",
     "test": "vitest run",
     "cf-typegen": "wrangler types"
   },

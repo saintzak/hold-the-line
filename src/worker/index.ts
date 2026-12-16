@@ -7,6 +7,7 @@ import { BudgetGuardDO, type AppEnv } from "./budget-guard-do";
 import { CallSessionDO } from "./call-session-do";
 import { getScenario, SCENARIO_SUMMARIES } from "./scenarios";
 import {
+  constantTimeStringEqual,
   escapeXml,
   hashCallerId,
   isAllowedNorthAmericanNumber,
@@ -16,29 +17,30 @@ import {
 
 export { BudgetGuardDO, CallSessionDO };
 
-const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const DEFAULT_ELEVENLABS_VOICE = "ZF6FPAbjXT4488VcRRnw-flash_v2_5-1.18_0.45_0.80";
 
-function generateSessionCode(length = 4): string {
-  const randomBytes = new Uint8Array(length);
-  crypto.getRandomValues(randomBytes);
-  let out = "";
-  for (const byte of randomBytes) {
-    out += CODE_ALPHABET[byte % CODE_ALPHABET.length] ?? "X";
+function generateBoardId(): string {
+  const bytes = new Uint8Array(18);
+  crypto.getRandomValues(bytes);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
   }
-  return out;
+  return btoa(binary)
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/g, "");
 }
 
-function timingSafeTextEqual(a: string, b: string): boolean {
-  const aBytes = new TextEncoder().encode(a);
-  const bBytes = new TextEncoder().encode(b);
-  if (aBytes.length !== bBytes.length) {
-    return false;
-  }
-  let diff = 0;
-  for (let i = 0; i < aBytes.length; i++) {
-    diff |= (aBytes[i] ?? 0) ^ (bBytes[i] ?? 0);
-  }
-  return diff === 0;
+function generateNumericLinkCode(): string {
+  const buf = new Uint32Array(1);
+  crypto.getRandomValues(buf);
+  const num = 100000 + ((buf[0] ?? 0) % 900000);
+  return String(num);
+}
+
+function isValidBoardId(boardId: string | undefined): boardId is string {
+  return Boolean(boardId && /^[A-Za-z0-9_-]{16,64}$/.test(boardId));
 }
 
 function parseFormEncoded(rawBody: string): Record<string, string> {
@@ -84,18 +86,20 @@ function resolvePublicOrigin(request: Request): {
   return { httpOrigin, wsOrigin };
 }
 
-function maskDisplayNumber(raw: string | undefined): string | null {
-  const trimmed = raw?.trim();
-  if (!trimmed) return null;
-  return trimmed;
-}
-
 function getBudgetGuardStub(env: AppEnv): DurableObjectStub<BudgetGuardDO> {
   return env.BUDGET_GUARD_DO.getByName("global-budget-guard");
 }
 
-function getSessionStub(env: AppEnv, sessionCode: string): DurableObjectStub {
-  return env.CALL_SESSION_DO.getByName(`session-${sessionCode.toUpperCase()}`);
+function getSessionStub(env: AppEnv, boardId: string): DurableObjectStub {
+  return env.CALL_SESSION_DO.getByName(`board-${boardId}`);
+}
+
+function resolveHmacKey(env: AppEnv): string | null {
+  const salt = env.CALLER_HASH_SALT?.trim();
+  if (salt) return salt;
+  const auth = env.TWILIO_AUTH_TOKEN?.trim();
+  if (auth) return auth;
+  return null;
 }
 
 function buildConfigStatus(env: AppEnv): ConfigStatusResponse {
@@ -108,24 +112,58 @@ function buildConfigStatus(env: AppEnv): ConfigStatusResponse {
     pstnConfigured &&
       env.TWILIO_API_KEY_SID?.trim() &&
       env.TWILIO_API_KEY_SECRET?.trim() &&
-      env.TWILIO_TWIML_APP_SID?.trim()
+      env.TWILIO_TWIML_APP_SID?.trim() &&
+      env.JUDGE_ACCESS_CODE?.trim()
   );
-  const llmProvider = env.GROQ_API_KEY?.trim()
-    ? "groq"
-    : env.GEMINI_API_KEY?.trim()
-      ? "gemini"
-      : "scripted-fallback";
+  const outboundEnabled =
+    env.OUTBOUND_ENABLED === "true" &&
+    pstnConfigured &&
+    Boolean(env.JUDGE_ACCESS_CODE?.trim());
 
   return {
     simulatorReady: true,
     pstnConfigured,
     webrtcConfigured,
-    outboundConfigured: pstnConfigured,
-    llmProvider,
+    outboundEnabled,
     killSwitchActive: env.KILL_SWITCH === "true",
-    phoneNumberDisplay: maskDisplayNumber(env.TWILIO_PHONE_NUMBER),
+    phoneNumberDisplay: env.TWILIO_PHONE_NUMBER?.trim() || null,
     scenarios: SCENARIO_SUMMARIES
   };
+}
+
+function buildConversationRelayTwiml(params: {
+  httpOrigin: string;
+  wsOrigin: string;
+  boardId: string;
+  scenarioId: ScenarioId;
+  mode: SessionMode;
+  leaseId: string;
+  hints: string;
+}): string {
+  const relayUrl = `${params.wsOrigin}/ws/relay?mode=${encodeURIComponent(
+    params.mode
+  )}&boardId=${encodeURIComponent(params.boardId)}`;
+  const actionUrl = `${
+    params.httpOrigin
+  }/api/twilio/connect-action?leaseId=${encodeURIComponent(params.leaseId)}`;
+  const greeting =
+    "Hold the Line dispatch simulation. This call is transcribed. You are the 911 dispatcher: press 1 for fire, 2 for medics, 3 for police. Connecting caller now.";
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Connect action="${escapeXml(actionUrl)}">
+    <ConversationRelay url="${escapeXml(relayUrl)}" welcomeGreeting="${escapeXml(
+      greeting
+    )}" welcomeGreetingInterruptible="any" interruptible="speech" dtmfDetection="true" ttsProvider="ElevenLabs" voice="${escapeXml(
+      DEFAULT_ELEVENLABS_VOICE
+    )}" elevenlabsTextNormalization="on" hints="${escapeXml(params.hints)}">
+      <Parameter name="boardId" value="${escapeXml(params.boardId)}" />
+      <Parameter name="scenarioId" value="${escapeXml(params.scenarioId)}" />
+      <Parameter name="mode" value="${escapeXml(params.mode)}" />
+      <Parameter name="leaseId" value="${escapeXml(params.leaseId)}" />
+    </ConversationRelay>
+  </Connect>
+</Response>`;
 }
 
 export default {
@@ -145,41 +183,40 @@ export default {
         scenarioId?: ScenarioId;
         mode?: SessionMode;
       };
-      const sessionCode = generateSessionCode(4);
+      const boardId = generateBoardId();
+      const linkCode = generateNumericLinkCode();
       const scenarioId = getScenario(body.scenarioId).id;
       const mode: SessionMode = body.mode ?? "sim";
-      const stub = getSessionStub(env, sessionCode);
+
+      const guard = getBudgetGuardStub(env);
+      await guard.registerBoardLink(linkCode, boardId, scenarioId);
+
+      const stub = getSessionStub(env, boardId);
       const initUrl = new URL(request.url);
       initUrl.pathname = "/init";
-      initUrl.searchParams.set("sessionCode", sessionCode);
+      initUrl.searchParams.set("boardId", boardId);
+      initUrl.searchParams.set("linkCode", linkCode);
       return stub.fetch(
         new Request(initUrl.toString(), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ scenarioId, mode })
+          body: JSON.stringify({ scenarioId, mode, linkCode })
         })
       );
     }
 
-    const sessionMatch = /^\/api\/session\/([A-Za-z0-9_-]{2,16})$/.exec(
+    const sessionMatch = /^\/api\/session\/([A-Za-z0-9_-]{1,64})$/.exec(
       url.pathname
     );
     if (request.method === "GET" && sessionMatch?.[1]) {
-      const sessionCode = sessionMatch[1].toUpperCase();
-      const stub = getSessionStub(env, sessionCode);
+      const candidate = sessionMatch[1];
+      if (!isValidBoardId(candidate)) {
+        return Response.json({ error: "Session not found." }, { status: 404 });
+      }
+      const stub = getSessionStub(env, candidate);
       const target = new URL(request.url);
-      target.searchParams.set("sessionCode", sessionCode);
+      target.searchParams.set("boardId", candidate);
       return stub.fetch(new Request(target.toString(), { method: "GET" }));
-    }
-
-    const armPstnMatch = /^\/api\/session\/([A-Za-z0-9_-]{2,16})\/arm-pstn$/.exec(
-      url.pathname
-    );
-    if (request.method === "POST" && armPstnMatch?.[1]) {
-      const sessionCode = armPstnMatch[1].toUpperCase();
-      const guard = getBudgetGuardStub(env);
-      await guard.registerPendingPstnSession(sessionCode);
-      return Response.json({ armed: true, sessionCode, ttlSeconds: 300 });
     }
 
     if (request.method === "POST" && url.pathname === "/api/twilio/voice") {
@@ -203,72 +240,177 @@ export default {
       }
 
       const guard = getBudgetGuardStub(env);
+      const hmacKey = resolveHmacKey(env) || "local-dev-hash-key";
       const fromNumber = formParams.From || "anonymous";
-      const salt = env.CALLER_HASH_SALT?.trim() || "hold-the-line-default-salt";
-      const callerHash = await hashCallerId(fromNumber, salt);
-      const permit = await guard.checkAndRecordInbound(callerHash);
+      const isOutboundApi = formParams.Direction === "outbound-api";
+      const channel: "pstn" | "webrtc" | "outbound" = isOutboundApi
+        ? "outbound"
+        : fromNumber.startsWith("client:")
+          ? "webrtc"
+          : "pstn";
+
+      const callerHash =
+        channel === "outbound"
+          ? undefined
+          : await hashCallerId(fromNumber, hmacKey);
+      const leaseId =
+        formParams.CallSid || `lease-${generateBoardId().slice(0, 12)}`;
+
+      const permit = await guard.checkAndAcquireLiveCall({
+        leaseId,
+        channel,
+        callerHash
+      });
 
       if (!permit.allowed) {
         return buildDegradedTwiml(
           permit.reason ||
-            "Simulation line unavailable. Please watch the public demo video or test in simulator mode."
+            "Simulation line unavailable. Please watch the public demo video or practice in your browser."
         );
       }
 
-      const requestedCode = (
-        url.searchParams.get("sessionCode") ||
-        formParams.sessionCode ||
-        permit.linkedSessionCode ||
-        generateSessionCode(4)
-      ).toUpperCase();
+      const explicitBoard = url.searchParams.get("boardId") || formParams.boardId;
       const explicitScenario =
         url.searchParams.get("scenarioId") || formParams.scenarioId;
-      const modeParam = (url.searchParams.get("mode") ||
-        (fromNumber.startsWith("client:") ? "webrtc" : "pstn")) as SessionMode;
+      const { httpOrigin, wsOrigin } = resolvePublicOrigin(request);
 
-      const sessionStub = getSessionStub(env, requestedCode);
+      if (isValidBoardId(explicitBoard)) {
+        const sessionStub = getSessionStub(env, explicitBoard);
+        const initUrl = new URL(request.url);
+        initUrl.pathname = "/init";
+        initUrl.searchParams.set("boardId", explicitBoard);
+        const initRes = await sessionStub.fetch(
+          new Request(initUrl.toString(), {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              scenarioId: explicitScenario
+                ? getScenario(explicitScenario).id
+                : undefined,
+              mode: channel
+            })
+          })
+        );
+        if (!initRes.ok) {
+          await guard.releaseLiveCall(leaseId, 0);
+          return buildDegradedTwiml(
+            "An active call is already connected on this dispatch board."
+          );
+        }
+        const initData = (await initRes.json()) as {
+          snapshot: { scenarioId: ScenarioId };
+        };
+        const scenario = getScenario(initData.snapshot.scenarioId);
+        return xmlResponse(
+          buildConversationRelayTwiml({
+            httpOrigin,
+            wsOrigin,
+            boardId: explicitBoard,
+            scenarioId: scenario.id,
+            mode: channel,
+            leaseId,
+            hints: scenario.sttHints
+          })
+        );
+      }
+
+      const linkAction = `${httpOrigin}/api/twilio/link-board?leaseId=${encodeURIComponent(
+        leaseId
+      )}`;
+      const skipAction = `${httpOrigin}/api/twilio/link-board?skip=1&leaseId=${encodeURIComponent(
+        leaseId
+      )}`;
+      const gatherTwiml = `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Gather numDigits="6" timeout="6" finishOnKey="#" action="${escapeXml(
+    linkAction
+  )}" method="POST">
+    <Say>Hold the Line dispatch simulation. Enter your six digit board code, or press pound to start a solo shift.</Say>
+  </Gather>
+  <Redirect method="POST">${escapeXml(skipAction)}</Redirect>
+</Response>`;
+      return xmlResponse(gatherTwiml);
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/twilio/link-board") {
+      const rawBody = await request.text();
+      const formParams = parseFormEncoded(rawBody);
+      const authToken = env.TWILIO_AUTH_TOKEN?.trim();
+
+      if (authToken) {
+        const sig = request.headers.get("X-Twilio-Signature");
+        const { httpOrigin } = resolvePublicOrigin(request);
+        const signedUrl = `${httpOrigin}${url.pathname}${url.search}`;
+        const valid = await validateTwilioSignature(
+          authToken,
+          sig,
+          signedUrl,
+          formParams
+        );
+        if (!valid) {
+          return new Response("Invalid Twilio signature", { status: 403 });
+        }
+      }
+
+      const guard = getBudgetGuardStub(env);
+      const leaseId =
+        url.searchParams.get("leaseId") ||
+        formParams.CallSid ||
+        `lease-${generateBoardId().slice(0, 12)}`;
+      const digits = (formParams.Digits || "").trim();
+      const skipped = url.searchParams.get("skip") === "1" || digits === "";
+
+      let boardId: string | null = null;
+      let matchedLink = false;
+      if (!skipped && /^\d{6}$/.test(digits)) {
+        const resolved = await guard.resolveBoardLink(digits);
+        if (resolved) {
+          boardId = resolved.boardId;
+          matchedLink = true;
+        }
+      }
+
+      if (!boardId) {
+        boardId = generateBoardId();
+      }
+
+      const sessionStub = getSessionStub(env, boardId);
       const initUrl = new URL(request.url);
       initUrl.pathname = "/init";
-      initUrl.searchParams.set("sessionCode", requestedCode);
+      initUrl.searchParams.set("boardId", boardId);
       const initRes = await sessionStub.fetch(
         new Request(initUrl.toString(), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            scenarioId: explicitScenario ? getScenario(explicitScenario).id : undefined,
-            mode: modeParam
+            scenarioId: matchedLink ? undefined : "grease-fire-oak",
+            mode: "pstn"
           })
         })
       );
+      if (!initRes.ok) {
+        await guard.releaseLiveCall(leaseId, 0);
+        return buildDegradedTwiml(
+          "Selected dispatch board already has an active call. Goodbye."
+        );
+      }
+
       const initData = (await initRes.json()) as {
         snapshot: { scenarioId: ScenarioId };
       };
-      const requestedScenario = getScenario(initData.snapshot.scenarioId);
-
       const { httpOrigin, wsOrigin } = resolvePublicOrigin(request);
-      const relayUrl = `${wsOrigin}/ws/relay?mode=${encodeURIComponent(
-        modeParam
-      )}&sessionCode=${encodeURIComponent(requestedCode)}`;
-      const actionUrl = `${httpOrigin}/api/twilio/connect-action`;
-      const greeting =
-        "Hold the Line dispatch simulation connected. Automated role-play caller incoming.";
-
-      const twiml = `<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Connect action="${escapeXml(actionUrl)}">
-    <ConversationRelay url="${escapeXml(relayUrl)}" welcomeGreeting="${escapeXml(
-      greeting
-    )}" welcomeGreetingInterruptible="any" interruptible="speech" dtmfDetection="true" ttsProvider="ElevenLabs" hints="${escapeXml(
-      requestedScenario.sttHints
-    )}">
-      <Parameter name="sessionCode" value="${escapeXml(requestedCode)}" />
-      <Parameter name="scenarioId" value="${escapeXml(requestedScenario.id)}" />
-      <Parameter name="mode" value="${escapeXml(modeParam)}" />
-    </ConversationRelay>
-  </Connect>
-</Response>`;
-
-      return xmlResponse(twiml);
+      const scenario = getScenario(initData.snapshot.scenarioId);
+      return xmlResponse(
+        buildConversationRelayTwiml({
+          httpOrigin,
+          wsOrigin,
+          boardId,
+          scenarioId: scenario.id,
+          mode: "pstn",
+          leaseId,
+          hints: scenario.sttHints
+        })
+      );
     }
 
     if (
@@ -293,19 +435,36 @@ export default {
         }
       }
 
+      const leaseId = url.searchParams.get("leaseId") || formParams.CallSid;
+      if (leaseId) {
+        const duration = Number.parseInt(formParams.CallDuration || "0", 10);
+        const guard = getBudgetGuardStub(env);
+        await guard.releaseLiveCall(
+          leaseId,
+          Number.isFinite(duration) ? duration : 0
+        );
+      }
+
       return xmlResponse(
-        `<?xml version="1.0" encoding="UTF-8"?><Response><Say>Simulation line disconnected. Review your timestamped debrief on the dispatch board.</Say><Hangup/></Response>`
+        `<?xml version="1.0" encoding="UTF-8"?><Response><Say>Simulation line closed. Thank you for testing Hold the Line. Goodbye.</Say><Hangup/></Response>`
       );
     }
 
     if (request.method === "POST" && url.pathname === "/api/twilio/token") {
+      const expectedCode = env.JUDGE_ACCESS_CODE?.trim();
+      if (!expectedCode) {
+        return Response.json(
+          { error: "Judge access code is not configured on this deployment." },
+          { status: 503 }
+        );
+      }
+
       const body = (await request.json().catch(() => ({}))) as {
         accessCode?: string;
-        sessionCode?: string;
+        boardId?: string;
       };
-      const expectedCode = env.JUDGE_ACCESS_CODE?.trim() || "DISPATCH-2027";
       const suppliedCode = body.accessCode?.trim() || "";
-      if (!timingSafeTextEqual(suppliedCode, expectedCode)) {
+      if (!constantTimeStringEqual(suppliedCode, expectedCode)) {
         return Response.json(
           { error: "Invalid judge access code." },
           { status: 401 }
@@ -321,46 +480,64 @@ export default {
         return Response.json(
           {
             error:
-              "Twilio WebRTC Voice SDK credentials are not configured on this deployment."
+              "Twilio browser calling credentials are not configured on this deployment."
           },
           { status: 503 }
         );
       }
 
       const guard = getBudgetGuardStub(env);
-      const salt = env.CALLER_HASH_SALT?.trim() || "hold-the-line-default-salt";
-      const codeHash = await hashCallerId(suppliedCode, salt);
-      const lock = await guard.acquireAccessLock(codeHash, "webrtc");
-      if (!lock.acquired) {
-        return Response.json({ error: lock.reason }, { status: 429 });
+      const permit = await guard.canMintWebRtcToken();
+      if (!permit.allowed) {
+        return Response.json({ error: permit.reason }, { status: 429 });
       }
 
-      const sessionCode = (body.sessionCode || generateSessionCode(4)).toUpperCase();
+      const boardId = isValidBoardId(body.boardId)
+        ? body.boardId
+        : generateBoardId();
       const token = await mintTwilioVoiceAccessToken({
         accountSid,
         apiKeySid,
         apiKeySecret,
         twimlAppSid,
-        identity: `dispatcher-${sessionCode}`
+        identity: `dispatcher-${boardId.slice(0, 12)}`,
+        ttlSeconds: 120
       });
 
       return Response.json({
         token,
-        identity: `dispatcher-${sessionCode}`,
-        sessionCode
+        identity: `dispatcher-${boardId.slice(0, 12)}`,
+        boardId
       });
     }
 
     if (request.method === "POST" && url.pathname === "/api/twilio/outbound") {
+      if (env.OUTBOUND_ENABLED !== "true") {
+        return Response.json(
+          {
+            error:
+              "Outbound phone callbacks are disabled on this deployment. Dial the phone number directly or call from your browser."
+          },
+          { status: 503 }
+        );
+      }
+
+      const expectedCode = env.JUDGE_ACCESS_CODE?.trim();
+      if (!expectedCode) {
+        return Response.json(
+          { error: "Judge access code is not configured on this deployment." },
+          { status: 503 }
+        );
+      }
+
       const body = (await request.json().catch(() => ({}))) as {
         accessCode?: string;
         phoneNumber?: string;
-        sessionCode?: string;
+        boardId?: string;
         scenarioId?: ScenarioId;
       };
-      const expectedCode = env.JUDGE_ACCESS_CODE?.trim() || "DISPATCH-2027";
       const suppliedCode = body.accessCode?.trim() || "";
-      if (!timingSafeTextEqual(suppliedCode, expectedCode)) {
+      if (!constantTimeStringEqual(suppliedCode, expectedCode)) {
         return Response.json(
           { error: "Invalid judge access code." },
           { status: 401 }
@@ -372,7 +549,7 @@ export default {
         return Response.json(
           {
             error:
-              "Outbound callback is restricted to standard +1 US/Canada numbers. International judges can use Browser Softphone or the $0 Simulator."
+              "Outbound callback is restricted to standard +1 US/Canada numbers. International judges can call from browser."
           },
           { status: 400 }
         );
@@ -381,36 +558,44 @@ export default {
       const accountSid = env.TWILIO_ACCOUNT_SID?.trim();
       const authToken = env.TWILIO_AUTH_TOKEN?.trim();
       const fromNumber = env.TWILIO_PHONE_NUMBER?.trim();
-      if (!accountSid || !authToken || !fromNumber) {
+      const hmacKey = resolveHmacKey(env);
+      if (!accountSid || !authToken || !fromNumber || !hmacKey) {
         return Response.json(
           {
             error:
-              "Twilio PSTN outbound credentials are not configured on this deployment."
+              "Twilio outbound credentials are not configured on this deployment."
           },
           { status: 503 }
         );
       }
 
+      const boardId = isValidBoardId(body.boardId)
+        ? body.boardId
+        : generateBoardId();
+      const leaseId = `outbound-${boardId.slice(0, 12)}-${Date.now()}`;
+      const destHash = await hashCallerId(phone, hmacKey);
       const guard = getBudgetGuardStub(env);
-      const salt = env.CALLER_HASH_SALT?.trim() || "hold-the-line-default-salt";
-      const codeHash = await hashCallerId(suppliedCode, salt);
-      const lock = await guard.acquireAccessLock(codeHash, "outbound");
-      if (!lock.acquired) {
-        return Response.json({ error: lock.reason }, { status: 429 });
+      const permit = await guard.checkAndAcquireLiveCall({
+        leaseId,
+        channel: "outbound",
+        destHash
+      });
+      if (!permit.allowed) {
+        return Response.json({ error: permit.reason }, { status: 429 });
       }
 
-      const sessionCode = (body.sessionCode || generateSessionCode(4)).toUpperCase();
       const scenario = getScenario(body.scenarioId);
       const { httpOrigin } = resolvePublicOrigin(request);
-      const voiceWebhookUrl = `${httpOrigin}/api/twilio/voice?mode=outbound&sessionCode=${encodeURIComponent(
-        sessionCode
+      const voiceWebhookUrl = `${httpOrigin}/api/twilio/voice?mode=outbound&boardId=${encodeURIComponent(
+        boardId
       )}&scenarioId=${encodeURIComponent(scenario.id)}`;
 
       const form = new URLSearchParams({
         To: phone,
         From: fromNumber,
         Url: voiceWebhookUrl,
-        Timeout: "25"
+        Timeout: "25",
+        TimeLimit: "330"
       });
 
       const credentials = btoa(`${accountSid}:${authToken}`);
@@ -429,7 +614,7 @@ export default {
       );
 
       if (!res.ok) {
-        await guard.releaseAccessLock(codeHash);
+        await guard.releaseLiveCall(leaseId, 0);
         return Response.json(
           { error: "Twilio rejected outbound call trigger." },
           { status: 502 }
@@ -439,7 +624,7 @@ export default {
       const created = (await res.json()) as { sid?: string };
       return Response.json({
         callSid: created.sid ?? null,
-        sessionCode
+        boardId
       });
     }
 
@@ -462,10 +647,11 @@ export default {
         }
       }
 
-      const sessionCode = (
-        url.searchParams.get("sessionCode") || "LOCAL"
-      ).toUpperCase();
-      const stub = getSessionStub(env, sessionCode);
+      const boardId = url.searchParams.get("boardId") || undefined;
+      if (!isValidBoardId(boardId)) {
+        return new Response("Invalid or missing boardId", { status: 404 });
+      }
+      const stub = getSessionStub(env, boardId);
       return stub.fetch(request);
     }
 
@@ -473,10 +659,11 @@ export default {
       if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
         return new Response("Expected Upgrade: websocket", { status: 426 });
       }
-      const sessionCode = (
-        url.searchParams.get("sessionCode") || "LOCAL"
-      ).toUpperCase();
-      const stub = getSessionStub(env, sessionCode);
+      const boardId = url.searchParams.get("boardId") || undefined;
+      if (!isValidBoardId(boardId)) {
+        return new Response("Invalid or missing boardId", { status: 404 });
+      }
+      const stub = getSessionStub(env, boardId);
       return stub.fetch(request);
     }
 

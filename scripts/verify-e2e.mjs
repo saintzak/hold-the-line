@@ -36,6 +36,7 @@ function openWs(url) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
     const messages = [];
+    const closeInfo = { closed: false, code: null, reason: "" };
     ws.on("message", (raw) => {
       try {
         messages.push(JSON.parse(raw.toString()));
@@ -43,8 +44,27 @@ function openWs(url) {
         // Ignore non-JSON frames
       }
     });
-    ws.once("open", () => resolve({ ws, messages }));
+    ws.on("close", (code, reason) => {
+      closeInfo.closed = true;
+      closeInfo.code = code;
+      closeInfo.reason = reason.toString();
+    });
+    ws.once("open", () => resolve({ ws, messages, closeInfo }));
     ws.once("error", reject);
+  });
+}
+
+function expectWsRejected(url) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    ws.once("open", () => {
+      ws.close();
+      reject(new Error(`Expected WebSocket connection to fail for ${url}`));
+    });
+    ws.once("unexpected-response", (_req, res) => {
+      resolve(res.statusCode);
+    });
+    ws.once("error", () => resolve(403));
   });
 }
 
@@ -97,41 +117,52 @@ async function main() {
     const html = await rootRes.text();
     assert.match(html, /<div id="root">/);
 
-    // 2. Config status
+    // 2. Config status & disabled defaults when unconfigured
     const cfgRes = await fetch(`${baseUrl}/api/config/status`);
     assert.equal(cfgRes.status, 200);
     const cfg = await cfgRes.json();
     assert.equal(cfg.simulatorReady, true);
+    assert.equal(cfg.outboundEnabled, false);
     assert.equal(cfg.scenarios.length, 3);
 
-    // 3. TwiML webhook returns ConversationRelay XML
-    const twimlRes = await fetch(`${baseUrl}/api/twilio/voice`, {
+    // 3. Guessable 4-char session ID returns 404
+    const shortSessionRes = await fetch(`${baseUrl}/api/session/ABCD`);
+    assert.equal(shortSessionRes.status, 404);
+
+    // 4. Outbound and token endpoints return 503 when disabled/unconfigured
+    const outboundOffRes = await fetch(`${baseUrl}/api/twilio/outbound`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        accessCode: "anything",
+        phoneNumber: "+14155550199"
+      })
+    });
+    assert.equal(outboundOffRes.status, 503);
+
+    const tokenOffRes = await fetch(`${baseUrl}/api/twilio/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ accessCode: "anything" })
+    });
+    assert.equal(tokenOffRes.status, 503);
+
+    // 5. Direct PSTN TwiML webhook returns <Gather numDigits="6">
+    const twimlGatherRes = await fetch(`${baseUrl}/api/twilio/voice`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         From: "+14155550199",
         To: "+14155550100",
-        CallSid: "CA_E2E_SMOKE_01"
+        CallSid: "CA_E2E_PSTN_01"
       }).toString()
     });
-    assert.equal(twimlRes.status, 200);
-    const twiml = await twimlRes.text();
-    assert.match(twiml, /<ConversationRelay/);
-    assert.match(twiml, /interruptible="speech"/);
-    assert.match(twiml, /dtmfDetection="true"/);
+    assert.equal(twimlGatherRes.status, 200);
+    const gatherXml = await twimlGatherRes.text();
+    assert.match(gatherXml, /<Gather numDigits="6"/);
+    assert.match(gatherXml, /\/api\/twilio\/link-board/);
 
-    // 4. Outbound endpoint enforces access code and North American IRSF block
-    const badOutboundRes = await fetch(`${baseUrl}/api/twilio/outbound`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        accessCode: "DISPATCH-2027",
-        phoneNumber: "+19005550100"
-      })
-    });
-    assert.equal(badOutboundRes.status, 400);
-
-    // 5. Create session and run live Durable Object WebSocket ConversationRelay cycle
+    // 6. Create board session 1 and run full simulator relay lifecycle + single-relay replacement + reset end
     const sessionRes = await fetch(`${baseUrl}/api/session`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -139,20 +170,39 @@ async function main() {
     });
     assert.equal(sessionRes.status, 200);
     const { snapshot: created } = await sessionRes.json();
-    const sessionCode = created.sessionCode;
-    assert.ok(sessionCode && sessionCode.length === 4);
+    const boardId = created.boardId;
+    assert.ok(boardId && boardId.length >= 16);
+    assert.match(created.linkCode, /^\d{6}$/);
 
     const board = await openWs(
-      `${wsBase}/ws/board?sessionCode=${encodeURIComponent(sessionCode)}`
+      `${wsBase}/ws/board?boardId=${encodeURIComponent(boardId)}`
     );
-    const relay = await openWs(
-      `${wsBase}/ws/relay?mode=sim&sessionCode=${encodeURIComponent(
-        sessionCode
+    const relay1 = await openWs(
+      `${wsBase}/ws/relay?mode=sim&boardId=${encodeURIComponent(
+        boardId
       )}&scenarioId=grease-fire-oak`
     );
 
+    let relay2 = null;
     try {
-      relay.ws.send(
+      // Connecting a 2nd relay must supersede relay1 (send end + transition relay1 out of OPEN)
+      relay2 = await openWs(
+        `${wsBase}/ws/relay?mode=sim&boardId=${encodeURIComponent(
+          boardId
+        )}&scenarioId=grease-fire-oak`
+      );
+      await waitUntil(
+        () =>
+          relay1.messages.some(
+            (m) => m.type === "end" && m.handoffData === "superseded"
+          ) && relay1.ws.readyState !== WebSocket.OPEN,
+        5000,
+        "relay1 superseded and closing"
+      );
+      assert.notEqual(relay1.ws.readyState, WebSocket.OPEN);
+      relay1.ws.terminate();
+
+      relay2.ws.send(
         JSON.stringify({
           type: "setup",
           sessionId: "e2e-session",
@@ -161,7 +211,7 @@ async function main() {
           from: "sim:caller",
           to: "sim:cad",
           customParameters: {
-            sessionCode,
+            boardId,
             scenarioId: "grease-fire-oak",
             mode: "sim"
           }
@@ -169,13 +219,12 @@ async function main() {
       );
 
       await waitUntil(
-        () => relay.messages.some((m) => m.type === "text"),
+        () => relay2.messages.some((m) => m.type === "text"),
         6000,
         "opening ConversationRelay text tokens"
       );
 
-      // Interrupt mid-monologue
-      relay.ws.send(
+      relay2.ws.send(
         JSON.stringify({
           type: "interrupt",
           utteranceUntilInterrupt: "Oh god please help me—",
@@ -195,8 +244,7 @@ async function main() {
         "board interrupt truncation snapshot"
       );
 
-      // Send dispatcher prompt unlocking location + safety + callback
-      relay.ws.send(
+      relay2.ws.send(
         JSON.stringify({
           type: "prompt",
           voicePrompt:
@@ -205,8 +253,7 @@ async function main() {
         })
       );
 
-      // Send DTMF 1 (Fire E-14)
-      relay.ws.send(JSON.stringify({ type: "dtmf", digit: "1" }));
+      relay2.ws.send(JSON.stringify({ type: "dtmf", digit: "1" }));
 
       await waitUntil(
         () =>
@@ -224,17 +271,85 @@ async function main() {
         "facts unlocked and Engine E-14 en route"
       );
 
-      // Verify persisted SQLite state via REST GET
-      const getRes = await fetch(`${baseUrl}/api/session/${sessionCode}`);
+      const getRes = await fetch(`${baseUrl}/api/session/${boardId}`);
       assert.equal(getRes.status, 200);
       const { snapshot: persisted } = await getRes.json();
       assert.equal(persisted.facts.location.unlocked, true);
       assert.equal(persisted.facts.safetyDirective.unlocked, true);
       assert.equal(persisted.interruptCount, 1);
       assert.equal(persisted.dtmfLog[0]?.digit, "1");
+
+      // Reset while ACTIVE must emit ConversationRelay {"type": "end"} to relay2
+      board.ws.send(JSON.stringify({ type: "reset" }));
+      await waitUntil(
+        () => relay2.messages.some((m) => m.type === "end"),
+        5000,
+        "reset sends end frame to active relay"
+      );
     } finally {
       board.ws.close();
-      relay.ws.close();
+      relay1.ws.close();
+      relay2?.ws.close();
+    }
+
+    // 7. Create board session 2, switch to bridge scenario, link via 6-digit /api/twilio/link-board, and reject sim relay
+    const s2Res = await fetch(`${baseUrl}/api/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scenarioId: "grease-fire-oak", mode: "sim" })
+    });
+    assert.equal(s2Res.status, 200);
+    const { snapshot: s2 } = await s2Res.json();
+
+    const board2 = await openWs(
+      `${wsBase}/ws/board?boardId=${encodeURIComponent(s2.boardId)}`
+    );
+    try {
+      board2.ws.send(
+        JSON.stringify({
+          type: "select_scenario",
+          scenarioId: "bridge-collision-harbor"
+        })
+      );
+      await waitUntil(
+        () =>
+          board2.messages.some(
+            (m) =>
+              m.type === "snapshot" &&
+              m.snapshot.scenarioId === "bridge-collision-harbor"
+          ),
+        5000,
+        "board2 scenario selection"
+      );
+
+      const linkRes = await fetch(
+        `${baseUrl}/api/twilio/link-board?leaseId=CA_E2E_PSTN_01`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            CallSid: "CA_E2E_PSTN_01",
+            Digits: s2.linkCode
+          }).toString()
+        }
+      );
+      assert.equal(linkRes.status, 200);
+      const relayXml = await linkRes.text();
+      assert.match(relayXml, /<ConversationRelay/);
+      assert.match(relayXml, /interruptible="speech"/);
+      assert.match(relayXml, /dtmfDetection="true"/);
+      assert.match(relayXml, /bridge-collision-harbor/);
+      assert.match(
+        relayXml,
+        /voice="ZF6FPAbjXT4488VcRRnw-flash_v2_5-1\.18_0\.45_0\.80"/
+      );
+
+      const simRejectedStatus = await expectWsRejected(
+        `${wsBase}/ws/relay?mode=sim&boardId=${encodeURIComponent(s2.boardId)}`
+      );
+      assert.equal(simRejectedStatus, 403);
+    } finally {
+      board2.ws.close();
     }
 
     console.log("ALL E2E CHECKS PASSED");

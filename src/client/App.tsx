@@ -17,7 +17,8 @@ import {
 } from "./lib/simulator-relay";
 
 const FALLBACK_SNAPSHOT: SessionSnapshot = {
-  sessionCode: "INIT",
+  boardId: "local-init-pending",
+  linkCode: "000000",
   scenarioId: "grease-fire-oak",
   scenarioCode: "10-70 ALFA",
   scenarioTitle: "Apartment Kitchen Grease Fire",
@@ -26,11 +27,15 @@ const FALLBACK_SNAPSHOT: SessionSnapshot = {
   mode: "sim",
   startedAtMs: null,
   lastActivityAtMs: null,
+  speakingUntilMs: null,
+  pendingEndAtMs: null,
   elapsedMs: 0,
   panicLevel: 88,
   controlTakenAtMs: null,
   interruptCount: 0,
   silencePromptsSent: 0,
+  llmTurnCount: 0,
+  lastTurnInterruptedWithoutPrompt: false,
   facts: {
     location: {
       unlocked: false,
@@ -94,7 +99,6 @@ export function App() {
   const [snapshot, setSnapshot] = useState<SessionSnapshot>(FALLBACK_SNAPSHOT);
   const [channelTab, setChannelTab] = useState<ChannelTab>("sim");
   const [channelMessage, setChannelMessage] = useState<string | null>(null);
-  const [pstnArmedSeconds, setPstnArmedSeconds] = useState(0);
   const [liveCallerTurn, setLiveCallerTurn] = useState<{
     turnId: string;
     text: string;
@@ -114,7 +118,7 @@ export function App() {
   const webrtcDeviceRef = useRef<VoiceDeviceLike | null>(null);
   const webrtcCallRef = useRef<VoiceCallLike | null>(null);
 
-  const connectBoardSocket = useCallback((sessionCode: string) => {
+  const connectBoardSocket = useCallback((boardId: string) => {
     if (boardWsRef.current) {
       boardWsRef.current.close();
       boardWsRef.current = null;
@@ -122,8 +126,8 @@ export function App() {
 
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const ws = new WebSocket(
-      `${protocol}//${window.location.host}/ws/board?sessionCode=${encodeURIComponent(
-        sessionCode
+      `${protocol}//${window.location.host}/ws/board?boardId=${encodeURIComponent(
+        boardId
       )}`
     );
     boardWsRef.current = ws;
@@ -180,7 +184,7 @@ export function App() {
             snapshot: SessionSnapshot;
           };
           setSnapshot(data.snapshot);
-          connectBoardSocket(data.snapshot.sessionCode);
+          connectBoardSocket(data.snapshot.boardId);
         }
       } catch {
         setChannelMessage("Unable to reach dispatch worker backend.");
@@ -196,14 +200,6 @@ export function App() {
       webrtcDeviceRef.current?.destroy();
     };
   }, [connectBoardSocket]);
-
-  useEffect(() => {
-    if (pstnArmedSeconds <= 0) return;
-    const timer = setInterval(() => {
-      setPstnArmedSeconds((s) => (s > 1 ? s - 1 : 0));
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [pstnArmedSeconds]);
 
   function sendBoardCommand(payload: object) {
     const ws = boardWsRef.current;
@@ -229,7 +225,7 @@ export function App() {
 
   function handleStartSim() {
     setChannelMessage(null);
-    simRef.current?.connect(snapshot.sessionCode, snapshot.scenarioId);
+    simRef.current?.connect(snapshot.boardId, snapshot.scenarioId);
   }
 
   function handleEndCall() {
@@ -258,23 +254,6 @@ export function App() {
     simRef.current?.sendDtmf(digit);
   }
 
-  async function handleArmPstn() {
-    setChannelMessage(null);
-    const res = await fetch(
-      `/api/session/${encodeURIComponent(snapshot.sessionCode)}/arm-pstn`,
-      { method: "POST" }
-    );
-    if (!res.ok) {
-      setChannelMessage("Failed to arm PSTN board sync.");
-      return;
-    }
-    const data = (await res.json()) as { ttlSeconds: number };
-    setPstnArmedSeconds(data.ttlSeconds);
-    setChannelMessage(
-      `Board ${snapshot.sessionCode} armed for next inbound PSTN call.`
-    );
-  }
-
   async function handleStartWebRtc(accessCode: string) {
     setChannelMessage(null);
     setWebrtcBusy(true);
@@ -284,7 +263,7 @@ export function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           accessCode,
-          sessionCode: snapshot.sessionCode
+          boardId: snapshot.boardId
         })
       });
       const data = (await res.json()) as { token?: string; error?: string };
@@ -301,7 +280,7 @@ export function App() {
 
       const call = await device.connect({
         params: {
-          sessionCode: snapshot.sessionCode,
+          boardId: snapshot.boardId,
           scenarioId: snapshot.scenarioId,
           mode: "webrtc"
         }
@@ -313,7 +292,7 @@ export function App() {
         webrtcCallRef.current = null;
       });
     } catch {
-      setChannelMessage("WebRTC softphone connection failed.");
+      setChannelMessage("Browser call connection failed.");
     } finally {
       setWebrtcBusy(false);
     }
@@ -335,7 +314,7 @@ export function App() {
       body: JSON.stringify({
         accessCode,
         phoneNumber: phone,
-        sessionCode: snapshot.sessionCode,
+        boardId: snapshot.boardId,
         scenarioId: snapshot.scenarioId
       })
     });
@@ -366,7 +345,7 @@ export function App() {
               <h1 className="text-sm font-bold tracking-tight text-slate-100">
                 Hold the Line
               </h1>
-              <p className="font-mono text-[10px] tracking-wider text-slate-400 uppercase">
+              <p className="font-mono text-[11px] tracking-wider text-slate-300 uppercase">
                 Twilio ConversationRelay · Reverse 911 Call-Control Simulator
               </p>
             </div>
@@ -375,15 +354,7 @@ export function App() {
           <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
             <span className="inline-flex items-center gap-1.5 rounded border border-[#243242] bg-[#0b0f14] px-2.5 py-1 text-slate-200">
               <Shield className="h-3.5 w-3.5 text-amber-400" weight="bold" />
-              SESSION {snapshot.sessionCode}
-            </span>
-            <span className="rounded border border-[#243242] bg-[#0b0f14] px-2.5 py-1 text-slate-300">
-              LLM:{" "}
-              {config?.llmProvider === "groq"
-                ? "GROQ"
-                : config?.llmProvider === "gemini"
-                  ? "GEMINI"
-                  : "LOCAL SCRIPT"}
+              BOARD CODE {snapshot.linkCode}
             </span>
             <button
               type="button"
@@ -422,8 +393,6 @@ export function App() {
               onToggleMic={handleToggleMic}
               onSendUtterance={handleSendUtterance}
               onSendDtmf={handleSendDtmf}
-              onArmPstn={handleArmPstn}
-              pstnArmedSeconds={pstnArmedSeconds}
               webrtcActive={webrtcActive}
               webrtcBusy={webrtcBusy}
               onStartWebRtc={handleStartWebRtc}

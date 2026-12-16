@@ -20,12 +20,16 @@ import { getScenario, selectFallbackReply, type ScenarioDefinition } from "./sce
 export const MAX_CALL_DURATION_MS = 300_000;
 export const SILENCE_PRESSURE_MS = 9_000;
 export const IDLE_HANGUP_MS = 25_000;
+export const MAX_LLM_TURNS_PER_SESSION = 24;
 const TRANSIT_DURATION_SECONDS = 14;
 const STAGING_PROGRESS_CAP = 0.35;
+const LIVE_GREETING_OVERHEAD_MS = 6_500;
+const CLOSING_PLAYBACK_BUFFER_MS = 7_500;
 
 export interface CallerTurnPlan {
   intent: DispatcherIntent;
   deterministicReply: string;
+  requiredPhrases: string[];
   systemPrompt: string;
   userPrompt: string;
   turnId: string;
@@ -36,6 +40,7 @@ export interface TickOutcome {
   changed: boolean;
   unpromptedSpeech: { turnId: string; text: string } | null;
   completed: boolean;
+  shouldSendEnd: boolean;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -44,6 +49,11 @@ function clamp(value: number, min: number, max: number): number {
 
 function cloneState(state: SessionSnapshot): SessionSnapshot {
   return structuredClone(state);
+}
+
+export function estimateSpeechDurationMs(text: string): number {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  return Math.max(1500, words * 380);
 }
 
 function buildInitialUnits(scenario: ScenarioDefinition): UnitState[] {
@@ -138,14 +148,16 @@ export function interpolatePolyline(route: Point2D[], progress: number): Point2D
 }
 
 export function createInitialState(
-  sessionCode: string,
+  boardId: string,
+  linkCode: string,
   scenarioId: ScenarioId,
   mode: SessionMode,
   nowMs: number
 ): SessionSnapshot {
   const scenario = getScenario(scenarioId);
   return {
-    sessionCode,
+    boardId,
+    linkCode,
     scenarioId: scenario.id,
     scenarioCode: scenario.code,
     scenarioTitle: scenario.title,
@@ -154,11 +166,15 @@ export function createInitialState(
     mode,
     startedAtMs: null,
     lastActivityAtMs: nowMs,
+    speakingUntilMs: null,
+    pendingEndAtMs: null,
     elapsedMs: 0,
     panicLevel: 88,
     controlTakenAtMs: null,
     interruptCount: 0,
     silencePromptsSent: 0,
+    llmTurnCount: 0,
+    lastTurnInterruptedWithoutPrompt: false,
     facts: buildInitialFacts(),
     units: buildInitialUnits(scenario),
     dtmfLog: [],
@@ -178,12 +194,21 @@ export function startSession(
   nowMs: number
 ): { state: SessionSnapshot; openingMonologue: string; turnId: string } {
   const scenario = getScenario(prevState.scenarioId);
-  const state = createInitialState(prevState.sessionCode, scenario.id, mode, nowMs);
-  const turnId = `caller-1`;
+  const state = createInitialState(
+    prevState.boardId,
+    prevState.linkCode,
+    scenario.id,
+    mode,
+    nowMs
+  );
+  const turnId = "caller-1";
+  const greetingOverhead = mode === "sim" ? 0 : LIVE_GREETING_OVERHEAD_MS;
 
   state.status = "ACTIVE";
   state.startedAtMs = nowMs;
   state.lastActivityAtMs = nowMs;
+  state.speakingUntilMs =
+    nowMs + greetingOverhead + estimateSpeechDurationMs(scenario.openingMonologue);
   state.activeCallerTurnId = turnId;
   state.transcript.push({
     id: turnId,
@@ -209,10 +234,7 @@ export function appendCallerToken(
 ): SessionSnapshot {
   const state = cloneState(prevState);
   const turn = state.transcript.find((item) => item.id === turnId);
-  if (!turn) {
-    return state;
-  }
-  if (turn.interrupted) {
+  if (!turn || turn.interrupted) {
     return state;
   }
   turn.text = `${turn.text}${token}`;
@@ -220,6 +242,12 @@ export function appendCallerToken(
     turn.streaming = false;
     if (state.activeCallerTurnId === turnId) {
       state.activeCallerTurnId = null;
+    }
+    if (state.startedAtMs !== null) {
+      const estimatedEnd =
+        (state.lastActivityAtMs ?? state.startedAtMs) +
+        estimateSpeechDurationMs(turn.text);
+      state.speakingUntilMs = Math.max(state.speakingUntilMs ?? 0, estimatedEnd);
     }
   }
   return state;
@@ -233,6 +261,12 @@ export function finalizeCallerTurn(
   const turn = state.transcript.find((item) => item.id === turnId);
   if (turn) {
     turn.streaming = false;
+    if (!turn.interrupted && state.startedAtMs !== null) {
+      const estimatedEnd =
+        (state.lastActivityAtMs ?? state.startedAtMs) +
+        estimateSpeechDurationMs(turn.text);
+      state.speakingUntilMs = Math.max(state.speakingUntilMs ?? 0, estimatedEnd);
+    }
   }
   if (state.activeCallerTurnId === turnId) {
     state.activeCallerTurnId = null;
@@ -253,6 +287,7 @@ export function applyInterrupt(
   const elapsed = Math.max(0, nowMs - (state.startedAtMs ?? nowMs));
   state.elapsedMs = elapsed;
   state.lastActivityAtMs = nowMs;
+  state.speakingUntilMs = nowMs;
 
   let targetTurn: TranscriptEntry | undefined;
   if (state.activeCallerTurnId) {
@@ -279,10 +314,16 @@ export function applyInterrupt(
 
   state.activeCallerTurnId = null;
   state.interruptCount += 1;
-  if (state.controlTakenAtMs === null && state.panicLevel >= 55) {
-    state.controlTakenAtMs = elapsed;
+
+  if (state.lastTurnInterruptedWithoutPrompt) {
+    state.panicLevel = clamp(state.panicLevel + 8, 12, 98);
+  } else {
+    if (state.controlTakenAtMs === null && state.panicLevel >= 55) {
+      state.controlTakenAtMs = elapsed;
+    }
+    state.panicLevel = clamp(state.panicLevel - 14, 15, 98);
   }
-  state.panicLevel = clamp(state.panicLevel - 14, 15, 98);
+  state.lastTurnInterruptedWithoutPrompt = true;
 
   return state;
 }
@@ -290,11 +331,16 @@ export function applyInterrupt(
 function buildLlmPrompts(
   scenario: ScenarioDefinition,
   state: SessionSnapshot,
-  dispatcherText: string
+  dispatcherText: string,
+  requiredPhrases: string[]
 ): { systemPrompt: string; userPrompt: string } {
   const knownFacts = [
-    state.facts.location.unlocked ? `Location shared: ${scenario.address}` : "Location NOT yet shared",
-    state.facts.callback.unlocked ? `Callback shared: ${scenario.callbackNumber}` : "Callback NOT yet shared",
+    state.facts.location.unlocked
+      ? `Location shared: ${scenario.address}`
+      : "Location NOT yet shared",
+    state.facts.callback.unlocked
+      ? `Callback shared: ${scenario.callbackNumber}`
+      : "Callback NOT yet shared",
     state.facts.safetyDirective.unlocked
       ? `Safety action followed: ${scenario.safetyRuleSummary}`
       : `Unsafe impulse pending: ${scenario.hazardSummary}`,
@@ -308,15 +354,28 @@ function buildLlmPrompts(
 
   const recentTurns = state.transcript
     .slice(-6)
-    .map((t) => `${t.speaker.toUpperCase()}: ${t.text}${t.interrupted ? " [INTERRUPTED]" : ""}`)
+    .map(
+      (t) =>
+        `${t.speaker.toUpperCase()}: ${t.text}${t.interrupted ? " [INTERRUPTED]" : ""}`
+    )
     .join("\n");
+
+  const requiredInstruction =
+    requiredPhrases.length > 0
+      ? `CRITICAL: You MUST speak these exact detail(s) aloud in this reply: ${requiredPhrases.join(
+          " and "
+        )}.`
+      : "";
 
   const systemPrompt = [
     scenario.personaPrompt,
     `Current panic level: ${state.panicLevel}/100.`,
     `Known scenario state:\n- ${knownFacts}`,
+    requiredInstruction,
     "Output ONLY raw spoken dialogue for phone TTS (no stage directions, no markdown, max 26 words)."
-  ].join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
   const userPrompt = `Recent transcript:\n${recentTurns}\n\nDispatcher just said: "${dispatcherText}"\nRespond immediately in character.`;
 
@@ -338,6 +397,8 @@ export function applyDispatcherPrompt(
   const elapsed = Math.max(0, nowMs - (state.startedAtMs ?? nowMs));
   state.elapsedMs = elapsed;
   state.lastActivityAtMs = nowMs;
+  state.lastTurnInterruptedWithoutPrompt = false;
+  state.llmTurnCount += 1;
 
   if (state.activeCallerTurnId) {
     const lingering = state.transcript.find((t) => t.id === state.activeCallerTurnId);
@@ -357,6 +418,7 @@ export function applyDispatcherPrompt(
 
   const analysis = extractDispatcherIntent(cleanedPrompt, scenario);
   const hasEnRoute = state.units.some((u) => u.status !== "STATION");
+  const requiredPhrases: string[] = [];
 
   if (analysis.intents.includes("ASK_LOCATION") && !state.facts.location.unlocked) {
     state.facts.location = {
@@ -366,6 +428,7 @@ export function applyDispatcherPrompt(
       unlockedAtMs: elapsed,
       evidenceQuote: cleanedPrompt
     };
+    requiredPhrases.push(scenario.address);
   }
   if (analysis.intents.includes("ASK_CALLBACK") && !state.facts.callback.unlocked) {
     state.facts.callback = {
@@ -375,6 +438,7 @@ export function applyDispatcherPrompt(
       unlockedAtMs: elapsed,
       evidenceQuote: cleanedPrompt
     };
+    requiredPhrases.push(scenario.callbackNumber);
   }
   if (analysis.intents.includes("ASK_HAZARD") && !state.facts.hazard.unlocked) {
     state.facts.hazard = {
@@ -387,6 +451,7 @@ export function applyDispatcherPrompt(
   }
   if (
     analysis.intents.includes("SAFETY_DIRECTIVE") &&
+    !analysis.unsafeDirective &&
     !state.facts.safetyDirective.unlocked
   ) {
     state.facts.safetyDirective = {
@@ -398,14 +463,11 @@ export function applyDispatcherPrompt(
     };
   }
 
-  if (analysis.dismissive) {
+  if (analysis.dismissive || analysis.unsafeDirective) {
     state.panicLevel = clamp(state.panicLevel + 12, 12, 98);
   } else if (analysis.intents.includes("SAFETY_DIRECTIVE")) {
     state.panicLevel = clamp(state.panicLevel - 18, 12, 98);
-  } else if (
-    analysis.intents.includes("STATUS_UPDATE") &&
-    hasEnRoute
-  ) {
+  } else if (analysis.intents.includes("STATUS_UPDATE") && hasEnRoute) {
     state.panicLevel = clamp(state.panicLevel - 14, 12, 98);
   } else if (
     analysis.intents.includes("ASK_LOCATION") ||
@@ -427,7 +489,7 @@ export function applyDispatcherPrompt(
     streaming: true
   });
 
-  const deterministicReply = selectFallbackReply(
+  const deterministicBase = selectFallbackReply(
     scenario,
     analysis.primary,
     {
@@ -440,13 +502,29 @@ export function applyDispatcherPrompt(
     state.panicLevel
   );
 
-  const prompts = buildLlmPrompts(scenario, state, cleanedPrompt);
+  const missingInDeterministic = requiredPhrases.filter(
+    (phrase) => !deterministicBase.includes(phrase)
+  );
+  const deterministicReply =
+    missingInDeterministic.length > 0
+      ? `${missingInDeterministic.join(", ")}—${deterministicBase}`
+      : deterministicBase;
+
+  state.speakingUntilMs = nowMs + estimateSpeechDurationMs(deterministicReply);
+
+  const prompts = buildLlmPrompts(
+    scenario,
+    state,
+    cleanedPrompt,
+    requiredPhrases
+  );
 
   return {
     state,
     plan: {
       intent: analysis.primary,
       deterministicReply,
+      requiredPhrases,
       systemPrompt: prompts.systemPrompt,
       userPrompt: prompts.userPrompt,
       turnId
@@ -537,9 +615,10 @@ export function applyDtmf(
 
 export function computeDebrief(state: SessionSnapshot): DebriefReport {
   const scenario = getScenario(state.scenarioId);
+  const earlyWindowMs = state.mode === "sim" ? 8_500 : 14_500;
 
   const hasEarlyControl =
-    state.controlTakenAtMs !== null && state.controlTakenAtMs <= 8_500;
+    state.controlTakenAtMs !== null && state.controlTakenAtMs <= earlyWindowMs;
   const hasAnyControl = state.controlTakenAtMs !== null || state.interruptCount > 0;
   const controlScore = hasEarlyControl ? 20 : hasAnyControl ? 14 : 6;
   const controlTs =
@@ -672,6 +751,14 @@ export function computeDebrief(state: SessionSnapshot): DebriefReport {
   };
 }
 
+export function formatSpokenDebrief(debrief: DebriefReport, closingLine: string): string {
+  const biggestMiss = debrief.items.find((item) => !item.passed);
+  const missNote = biggestMiss
+    ? `Missed check: ${biggestMiss.label}.`
+    : "All verification checks passed.";
+  return `${closingLine} Shift complete. Grade ${debrief.grade}, ${debrief.totalScore} out of 100. ${missNote}`;
+}
+
 export function completeSession(
   prevState: SessionSnapshot,
   reason: CompletionReason,
@@ -695,18 +782,50 @@ export function completeSession(
     });
   }
 
-  state.debrief = computeDebrief(state);
+  const debrief = computeDebrief(state);
+  state.debrief = debrief;
+  if (closingLine) {
+    const spokenLength = estimateSpeechDurationMs(
+      formatSpokenDebrief(debrief, closingLine)
+    );
+    state.pendingEndAtMs =
+      nowMs + Math.max(CLOSING_PLAYBACK_BUFFER_MS, spokenLength);
+  } else {
+    state.pendingEndAtMs = null;
+  }
   return state;
 }
 
 export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcome {
+  if (prevState.status === "COMPLETED") {
+    if (prevState.pendingEndAtMs !== null && nowMs >= prevState.pendingEndAtMs) {
+      const state = cloneState(prevState);
+      state.pendingEndAtMs = null;
+      return {
+        state,
+        changed: true,
+        unpromptedSpeech: null,
+        completed: true,
+        shouldSendEnd: true
+      };
+    }
+    return {
+      state: prevState,
+      changed: false,
+      unpromptedSpeech: null,
+      completed: false,
+      shouldSendEnd: false
+    };
+  }
+
   const startedAt = prevState.startedAtMs;
   if (prevState.status !== "ACTIVE" || startedAt === null) {
     return {
       state: prevState,
       changed: false,
       unpromptedSpeech: null,
-      completed: false
+      completed: false,
+      shouldSendEnd: false
     };
   }
 
@@ -716,37 +835,51 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
   state.elapsedMs = elapsed;
 
   if (elapsed >= MAX_CALL_DURATION_MS) {
-    const done = completeSession(
-      state,
-      "MAX_DURATION",
-      nowMs,
-      "Line timed out at five minutes for simulation budget protection."
-    );
+    const closingLine =
+      "Simulation line reached the five-minute budget limit.";
+    const done = completeSession(state, "MAX_DURATION", nowMs, closingLine);
+    const spoken = done.debrief
+      ? formatSpokenDebrief(done.debrief, closingLine)
+      : closingLine;
     return {
       state: done,
       changed: true,
-      unpromptedSpeech: null,
-      completed: true
+      unpromptedSpeech: {
+        turnId: `caller-${done.transcript.length}`,
+        text: spoken
+      },
+      completed: true,
+      shouldSendEnd: false
     };
   }
 
-  const idleMs = Math.max(0, nowMs - (state.lastActivityAtMs ?? nowMs));
+  const effectiveAnchorMs = Math.max(
+    state.lastActivityAtMs ?? startedAt,
+    state.speakingUntilMs ?? startedAt
+  );
+  const idleMs = Math.max(0, nowMs - effectiveAnchorMs);
+
   if (idleMs >= IDLE_HANGUP_MS && state.activeCallerTurnId === null) {
-    const done = completeSession(
-      state,
-      "IDLE_TIMEOUT",
-      nowMs,
-      "Are you still there?! Nobody is answering—I am hanging up and calling back!"
-    );
+    const closingLine =
+      "Are you still there?! Nobody is answering—I am hanging up and calling back!";
+    const done = completeSession(state, "IDLE_TIMEOUT", nowMs, closingLine);
+    const spoken = done.debrief
+      ? formatSpokenDebrief(done.debrief, closingLine)
+      : closingLine;
     return {
       state: done,
       changed: true,
-      unpromptedSpeech: null,
-      completed: true
+      unpromptedSpeech: {
+        turnId: `caller-${done.transcript.length}`,
+        text: spoken
+      },
+      completed: true,
+      shouldSendEnd: false
     };
   }
 
   let primaryArrived = false;
+  let unitsMoved = false;
   for (const unit of state.units) {
     if (unit.status !== "EN_ROUTE" || unit.dispatchedAtMs === null) {
       continue;
@@ -757,6 +890,9 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
       ? clamp(rawProgress, 0, 1)
       : clamp(rawProgress, 0, STAGING_PROGRESS_CAP);
 
+    if (Math.abs(unit.progress - cappedProgress) > 0.005) {
+      unitsMoved = true;
+    }
     unit.progress = cappedProgress;
     const pos = interpolatePolyline(unit.route, cappedProgress);
     unit.x = pos.x;
@@ -772,6 +908,7 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
         unit.status = "ON_SCENE";
         unit.etaSeconds = 0;
         unit.arrivedAtMs = elapsed;
+        unitsMoved = true;
         if (unit.id === scenario.primaryUnitId) {
           primaryArrived = true;
         }
@@ -789,14 +926,18 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
       nowMs,
       scenario.arrivalClosingLine
     );
+    const spoken = done.debrief
+      ? formatSpokenDebrief(done.debrief, scenario.arrivalClosingLine)
+      : scenario.arrivalClosingLine;
     return {
       state: done,
       changed: true,
       unpromptedSpeech: {
         turnId: `caller-${done.transcript.length}`,
-        text: scenario.arrivalClosingLine
+        text: spoken
       },
-      completed: true
+      completed: true,
+      shouldSendEnd: false
     };
   }
 
@@ -814,6 +955,7 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
     const turnId = `caller-${state.transcript.length + 1}`;
     state.silencePromptsSent += 1;
     state.panicLevel = clamp(state.panicLevel + 8, 12, 98);
+    state.speakingUntilMs = nowMs + estimateSpeechDurationMs(promptText);
     state.transcript.push({
       id: turnId,
       speaker: "caller",
@@ -824,10 +966,15 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
     unpromptedSpeech = { turnId, text: promptText };
   }
 
+  const prevWholeSec = Math.floor(prevState.elapsedMs / 1000);
+  const currWholeSec = Math.floor(elapsed / 1000);
+  const changed = unitsMoved || unpromptedSpeech !== null || currWholeSec !== prevWholeSec;
+
   return {
     state,
-    changed: true,
+    changed,
     unpromptedSpeech,
-    completed: false
+    completed: false,
+    shouldSendEnd: false
   };
 }

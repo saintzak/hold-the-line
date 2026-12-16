@@ -84,11 +84,11 @@ export class LocalConversationRelaySimulator {
     this.activePanicLevel = panicLevel;
   }
 
-  connect(sessionCode: string, scenarioId: ScenarioId): void {
+  connect(boardId: string, scenarioId: ScenarioId): void {
     this.disconnect(false);
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const url = `${protocol}//${window.location.host}/ws/relay?mode=sim&sessionCode=${encodeURIComponent(
-      sessionCode
+    const url = `${protocol}//${window.location.host}/ws/relay?mode=sim&boardId=${encodeURIComponent(
+      boardId
     )}&scenarioId=${encodeURIComponent(scenarioId)}`;
 
     const socket = new WebSocket(url);
@@ -98,13 +98,13 @@ export class LocalConversationRelaySimulator {
       playDispatchChime("connect");
       this.send({
         type: "setup",
-        sessionId: `sim-session-${sessionCode}`,
+        sessionId: `sim-session-${boardId}`,
         accountSid: "SIM_ACCOUNT_LOCAL",
-        callSid: `SIM_CALL_${sessionCode}_${Date.now()}`,
+        callSid: `SIM_CALL_${boardId}_${Date.now()}`,
         from: "sim:caller",
         to: "sim:911-cad",
         customParameters: {
-          sessionCode,
+          boardId,
           scenarioId,
           mode: "sim"
         }

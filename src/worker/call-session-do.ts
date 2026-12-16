@@ -15,6 +15,7 @@ import {
   streamTextChunks
 } from "./llm-gateway";
 import {
+  MAX_LLM_TURNS_PER_SESSION,
   appendCallerToken,
   applyDispatcherPrompt,
   applyDtmf,
@@ -28,9 +29,12 @@ import {
 } from "./scenario-engine";
 import { getScenario } from "./scenarios";
 
+const RETENTION_PURGE_MS = 24 * 60 * 60 * 1000;
+
 export class CallSessionDO extends DurableObject<AppEnv> {
   private activeGenerationAbort: AbortController | null = null;
   private stateCache: SessionSnapshot | null = null;
+  private activeLeaseId: string | null = null;
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     super(ctx, env);
@@ -45,7 +49,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
   }
 
   private loadState(
-    fallbackCode = "LOCAL",
+    fallbackBoardId = "local-board-session",
+    fallbackLinkCode = "000000",
     fallbackScenario: ScenarioId = "grease-fire-oak"
   ): SessionSnapshot {
     if (this.stateCache) {
@@ -60,7 +65,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       return parsed;
     }
     const created = createInitialState(
-      fallbackCode,
+      fallbackBoardId,
+      fallbackLinkCode,
       fallbackScenario,
       "sim",
       Date.now()
@@ -105,6 +111,16 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
   }
 
+  private closeAllRelaySockets(code = 1000, reason = "Session ended"): void {
+    for (const socket of this.ctx.getWebSockets("relay")) {
+      try {
+        socket.close(code, reason);
+      } catch {
+        // Ignore already closed relay socket
+      }
+    }
+  }
+
   private abortActiveGeneration(): void {
     if (this.activeGenerationAbort) {
       this.activeGenerationAbort.abort();
@@ -112,50 +128,100 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
   }
 
+  private async releaseLiveLease(durationMs: number): Promise<void> {
+    if (!this.activeLeaseId) return;
+    const leaseId = this.activeLeaseId;
+    this.activeLeaseId = null;
+    try {
+      const guard = this.env.BUDGET_GUARD_DO.getByName("global-budget-guard");
+      await guard.releaseLiveCall(leaseId, Math.ceil(durationMs / 1000));
+    } catch {
+      // Ignore lease cleanup failure
+    }
+  }
+
   async initSession(
-    sessionCode: string,
+    boardId: string,
+    linkCode: string,
     scenarioId?: ScenarioId,
     mode: SessionMode = "sim"
-  ): Promise<SessionSnapshot> {
-    this.abortActiveGeneration();
-    await this.ctx.storage.deleteAlarm();
-    const existingRow = this.ctx.storage.sql
+  ): Promise<{ ok: true; snapshot: SessionSnapshot } | { ok: false; status: number }> {
+    const row = this.ctx.storage.sql
       .exec<{ json: string }>("SELECT json FROM session_state WHERE id = 1")
       .toArray()[0];
-    const existingScenario = existingRow
-      ? (JSON.parse(existingRow.json) as SessionSnapshot).scenarioId
-      : undefined;
-    const scenario = getScenario(scenarioId ?? existingScenario);
+    const existing = row ? (JSON.parse(row.json) as SessionSnapshot) : null;
+
+    if (
+      existing &&
+      existing.status === "ACTIVE" &&
+      this.ctx.getWebSockets("relay").length > 0
+    ) {
+      return { ok: false, status: 409 };
+    }
+
+    this.abortActiveGeneration();
+    await this.ctx.storage.deleteAlarm();
+    const scenario = getScenario(scenarioId ?? existing?.scenarioId);
+    const effectiveLinkCode =
+      linkCode && linkCode !== "000000"
+        ? linkCode
+        : existing?.linkCode || "000000";
     const created = createInitialState(
-      sessionCode,
+      boardId,
+      effectiveLinkCode,
       scenario.id,
       mode,
       Date.now()
     );
     this.saveState(created);
     this.broadcastSnapshot(created);
-    return created;
+    return { ok: true, snapshot: created };
   }
 
-  async getSnapshot(sessionCode: string): Promise<SessionSnapshot> {
-    return this.loadState(sessionCode);
+  async getSnapshot(boardId: string): Promise<SessionSnapshot> {
+    return this.loadState(boardId);
   }
 
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
-    const sessionCode = url.searchParams.get("sessionCode") || "LOCAL";
+    const boardId = url.searchParams.get("boardId") || "local-board-session";
+    const linkCode = url.searchParams.get("linkCode") || "000000";
     const scenarioParam = url.searchParams.get("scenarioId") || undefined;
     const scenarioId = getScenario(scenarioParam).id;
     const modeParam = (url.searchParams.get("mode") || "sim") as SessionMode;
 
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
-      const role = url.pathname.endsWith("/relay") ? "relay" : "board";
+      const isRelay = url.pathname.endsWith("/relay");
+      const role = isRelay ? "relay" : "board";
+      const existing = this.loadState(boardId, linkCode, scenarioId);
+
+      if (isRelay) {
+        if (modeParam === "sim" && existing.mode !== "sim") {
+          return new Response(
+            "Simulator cannot attach to a live telephony session.",
+            { status: 403 }
+          );
+        }
+        for (const oldRelay of this.ctx.getWebSockets("relay")) {
+          try {
+            oldRelay.send(
+              JSON.stringify({
+                type: "end",
+                handoffData: "superseded"
+              } satisfies ConversationRelayOutboundMessage)
+            );
+            oldRelay.close(4001, "Replaced by newer relay connection");
+          } catch {
+            // Ignore closed older relay socket
+          }
+        }
+      }
+
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
       this.ctx.acceptWebSocket(server, [role]);
 
-      const existing = this.loadState(sessionCode, scenarioId);
-      if (role === "board") {
+      if (!isRelay) {
         server.send(
           JSON.stringify({
             type: "snapshot",
@@ -174,16 +240,24 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const body = (await request.json().catch(() => ({}))) as {
         scenarioId?: ScenarioId;
         mode?: SessionMode;
+        linkCode?: string;
       };
-      const snapshot = await this.initSession(
-        sessionCode,
+      const result = await this.initSession(
+        boardId,
+        body.linkCode ?? linkCode,
         body.scenarioId,
         body.mode ?? modeParam
       );
-      return Response.json({ snapshot });
+      if (!result.ok) {
+        return Response.json(
+          { error: "Active call in progress on this session." },
+          { status: result.status }
+        );
+      }
+      return Response.json({ snapshot: result.snapshot });
     }
 
-    const snapshot = await this.getSnapshot(sessionCode);
+    const snapshot = await this.getSnapshot(boardId);
     return Response.json({ snapshot });
   }
 
@@ -206,7 +280,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       });
       const current = this.loadState();
       const next = appendCallerToken(current, turnId, token, last);
-      this.saveState(next);
+      this.stateCache = next;
       this.sendBoard({
         type: "caller_speech",
         turnId,
@@ -215,6 +289,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         done: last
       });
       if (last) {
+        this.saveState(next);
         this.broadcastSnapshot(next);
       }
     });
@@ -254,7 +329,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         });
         const current = this.loadState();
         const next = appendCallerToken(current, plan.turnId, token, last);
-        this.saveState(next);
+        this.stateCache = next;
         this.sendBoard({
           type: "caller_speech",
           turnId: plan.turnId,
@@ -263,6 +338,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           done: last
         });
         if (last) {
+          this.saveState(next);
           this.broadcastSnapshot(next);
         }
       }
@@ -290,14 +366,23 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
     if (msg.type === "setup") {
       this.abortActiveGeneration();
-      const paramCode = msg.customParameters?.sessionCode;
+      const paramBoard = msg.customParameters?.boardId;
       const paramScenario = msg.customParameters?.scenarioId;
       const paramMode = msg.customParameters?.mode as SessionMode | undefined;
-      const prev = this.loadState(paramCode || "LOCAL", getScenario(paramScenario).id);
+      const paramLease = msg.customParameters?.leaseId;
+      if (paramLease) {
+        this.activeLeaseId = paramLease;
+      }
+
+      const prev = this.loadState(
+        paramBoard || "local-board-session",
+        "000000",
+        getScenario(paramScenario).id
+      );
 
       const base: SessionSnapshot = {
         ...prev,
-        sessionCode: paramCode || prev.sessionCode,
+        boardId: paramBoard || prev.boardId,
         scenarioId: paramScenario ? getScenario(paramScenario).id : prev.scenarioId
       };
       const mode: SessionMode = paramMode ?? prev.mode ?? "sim";
@@ -348,6 +433,17 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       }
       this.abortActiveGeneration();
       const current = this.loadState();
+      if (current.llmTurnCount >= MAX_LLM_TURNS_PER_SESSION) {
+        this.sendRelay({
+          type: "text",
+          token:
+            "Dispatch shift turn cap reached. Please press 1, 2, or 3 to route units or wrap up.",
+          last: true,
+          interruptible: true
+        });
+        return;
+      }
+
       const { state, plan } = applyDispatcherPrompt(
         current,
         msg.voicePrompt,
@@ -367,7 +463,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     if (msg.type === "error") {
       this.sendBoard({
         type: "error",
-        message: msg.description || "ConversationRelay reported a transport error."
+        message:
+          msg.description || "ConversationRelay reported a transport error."
       });
     }
   }
@@ -396,7 +493,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         return;
       }
       const next = createInitialState(
-        current.sessionCode,
+        current.boardId,
+        current.linkCode,
         getScenario(msg.scenarioId).id,
         current.mode,
         Date.now()
@@ -408,14 +506,27 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
     if (msg.type === "reset") {
       this.abortActiveGeneration();
+      if (current.status === "ACTIVE") {
+        const done = completeSession(current, "MANUAL_END", Date.now());
+        this.sendRelay({
+          type: "end",
+          handoffData: JSON.stringify({
+            reason: "RESET",
+            score: done.debrief?.totalScore ?? 0
+          })
+        });
+        this.closeAllRelaySockets(1000, "Board reset");
+        this.ctx.waitUntil(this.releaseLiveLease(done.elapsedMs));
+      }
       this.ctx.waitUntil(this.ctx.storage.deleteAlarm());
       const nextScenario = msg.scenarioId
         ? getScenario(msg.scenarioId).id
         : current.scenarioId;
       const next = createInitialState(
-        current.sessionCode,
+        current.boardId,
+        current.linkCode,
         nextScenario,
-        current.mode,
+        "sim",
         Date.now()
       );
       this.saveState(next);
@@ -428,7 +539,6 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         return;
       }
       this.abortActiveGeneration();
-      this.ctx.waitUntil(this.ctx.storage.deleteAlarm());
       const done = completeSession(current, "MANUAL_END", Date.now());
       this.saveState(done);
       this.broadcastSnapshot(done);
@@ -439,31 +549,53 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           score: done.debrief?.totalScore ?? 0
         })
       });
+      this.ctx.waitUntil(this.releaseLiveLease(done.elapsedMs));
+      this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS));
     }
   }
 
-  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+  async webSocketMessage(
+    ws: WebSocket,
+    message: string | ArrayBuffer
+  ): Promise<void> {
     if (typeof message !== "string") {
       return;
     }
     const tags = this.ctx.getTags(ws);
     if (tags.includes("relay")) {
+      const relays = this.ctx.getWebSockets("relay");
+      const latestRelay = relays[relays.length - 1];
+      if (latestRelay && ws !== latestRelay) {
+        return;
+      }
       this.handleRelayMessage(message);
     } else if (tags.includes("board")) {
       this.handleBoardMessage(ws, message);
     }
   }
 
-  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+  async webSocketClose(
+    ws: WebSocket,
+    code: number,
+    reason: string
+  ): Promise<void> {
     const tags = this.ctx.getTags(ws);
     if (tags.includes("relay")) {
-      const current = this.loadState();
-      if (current.status === "ACTIVE") {
-        this.abortActiveGeneration();
-        await this.ctx.storage.deleteAlarm();
-        const done = completeSession(current, "MANUAL_END", Date.now());
-        this.saveState(done);
-        this.broadcastSnapshot(done);
+      const remainingRelays = this.ctx
+        .getWebSockets("relay")
+        .filter((s) => s !== ws);
+      if (remainingRelays.length === 0) {
+        const current = this.loadState();
+        if (current.status === "ACTIVE") {
+          this.abortActiveGeneration();
+          const done = completeSession(current, "MANUAL_END", Date.now());
+          this.saveState(done);
+          this.broadcastSnapshot(done);
+          await this.releaseLiveLease(done.elapsedMs);
+          await this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS);
+        } else {
+          await this.releaseLiveLease(current.elapsedMs);
+        }
       }
     }
     try {
@@ -475,7 +607,10 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
   async alarm(): Promise<void> {
     const current = this.loadState();
-    if (current.status !== "ACTIVE") {
+
+    if (current.status === "COMPLETED" && current.pendingEndAtMs === null) {
+      await this.ctx.storage.deleteAll();
+      this.stateCache = null;
       await this.ctx.storage.deleteAlarm();
       return;
     }
@@ -503,7 +638,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       });
     }
 
-    if (outcome.completed) {
+    if (outcome.shouldSendEnd) {
       this.abortActiveGeneration();
       this.sendRelay({
         type: "end",
@@ -513,10 +648,15 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           grade: outcome.state.debrief?.grade ?? "C"
         })
       });
-      await this.ctx.storage.deleteAlarm();
+      await this.releaseLiveLease(outcome.state.elapsedMs);
+      await this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS);
       return;
     }
 
-    await this.ctx.storage.setAlarm(Date.now() + 1000);
+    if (outcome.state.status === "ACTIVE" || outcome.state.pendingEndAtMs !== null) {
+      await this.ctx.storage.setAlarm(Date.now() + 1000);
+    } else {
+      await this.ctx.storage.deleteAlarm();
+    }
   }
 }

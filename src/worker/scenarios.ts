@@ -26,8 +26,9 @@ export interface ScenarioDefinition extends ScenarioSummary {
   openingMonologue: string;
   silencePrompts: [string, string];
   arrivalClosingLine: string;
-  safetyKeywords: string[];
-  hazardKeywords: string[];
+  safetyRegexes: RegExp[];
+  unsafeRegexes: RegExp[];
+  hazardRegexes: RegExp[];
   unitRoutes: ScenarioUnitRoute[];
   personaPrompt: string;
   fallbackReplies: {
@@ -37,6 +38,7 @@ export interface ScenarioDefinition extends ScenarioSummary {
     askHazard: string;
     safetyApplied: string;
     safetyNeeded: string;
+    unsafePushback: string;
     statusWithUnit: string;
     statusWithoutUnit: string;
     calmReassure: string;
@@ -77,49 +79,35 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     ],
     arrivalClosingLine:
       "Wait—I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
-    safetyKeywords: [
-      "water",
-      "lid",
-      "cover",
-      "smother",
-      "baking soda",
-      "burner",
-      "stove",
-      "turn off",
-      "shut off",
-      "step back",
-      "out",
-      "door"
+    safetyRegexes: [
+      /\b(do not|don't|never|stop|no)\b[^.?!]{0,40}\b(water|throw|pour)\b/i,
+      /\b(lid|cover|smother|baking soda|turn off|shut off|kill the burner|step back|get outside|evacuate)\b/i
     ],
-    hazardKeywords: [
-      "grease",
-      "oil",
-      "pan",
-      "stove",
-      "kitchen",
-      "smoke",
-      "flame",
-      "fire",
-      "burn",
-      "hurt",
-      "anyone else"
+    unsafeRegexes: [
+      /\b(throw|pour|dump|use|splash)\b[^.?!]{0,30}\bwater\b/i,
+      /\byes\b[^.?!]{0,20}\bwater\b/i
+    ],
+    hazardRegexes: [
+      /\b(grease|oil|pan|stove|kitchen|smoke|flames?|fire|burning|hurt|injured|anyone else)\b/i
     ],
     quickUtterances: [
       {
         id: "oak-loc",
         label: "Cut In: Address",
-        utterance: "Devon, stop and listen—what is your exact street address and apartment?"
+        utterance:
+          "Devon, stop and listen—what is your exact street address and apartment?"
       },
       {
         id: "oak-safe",
         label: "Stop Water Pour",
         utterance:
-          "Do NOT pour water on grease! Turn the burner off, slide a metal lid over the pan, and step back."
+          "Do not pour water on grease! Turn the burner off, slide a metal lid over the pan, and step back."
       },
       {
         id: "oak-cb",
         label: "Callback #",
-        utterance: "Confirm the phone number you are calling from in case we lose connection."
+        utterance:
+          "Confirm your callback phone number in case we lose connection."
       },
       {
         id: "oak-status",
@@ -186,6 +174,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
         "Okay, okay—dropping the pitcher! Burner is off, I got the big steel pot lid slid over it. Flames stopped shooting up!",
       safetyNeeded:
         "The heat is blasting my face—tell me what to do with this pan right now!",
+      unsafePushback:
+        "Wait—water on burning grease?! The oil just exploded higher off the pan—tell me another way!",
       statusWithUnit:
         "Wait—you really already sent Fire? Okay, I am backing out toward the hallway door and staying on the line.",
       statusWithoutUnit:
@@ -226,35 +216,22 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     ],
     arrivalClosingLine:
       "Wait—flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
-    safetyKeywords: [
-      "seatbelt",
-      "buckle",
-      "stay inside",
-      "stay in the car",
-      "do not get out",
-      "don't get out",
-      "hazards",
-      "flashers",
-      "traffic",
-      "door"
+    safetyRegexes: [
+      /\b(do not|don't|never|stop)\b[^.?!]{0,35}\b(get out|step out|unbuckle|leave the car)\b/i,
+      /\b(seatbelt|seat belt|buckle|buckled|stay inside|stay in the car|hazards?|flashers?)\b/i
     ],
-    hazardKeywords: [
-      "hurt",
-      "injured",
-      "airbag",
-      "bleeding",
-      "lane",
-      "truck",
-      "fog",
-      "fuel",
-      "car",
-      "sedan"
+    unsafeRegexes: [
+      /\b(get out|step out|unbuckle|take off your seatbelt|wave them down|check the bumper)\b/i
+    ],
+    hazardRegexes: [
+      /\b(hurt|injured|airbag|bleeding|lane|trucks?|fog|fuel|sedan|anyone else)\b/i
     ],
     quickUtterances: [
       {
         id: "brg-loc",
         label: "Cut In: Milepost",
-        utterance: "Nadia, hold on—which bridge deck, direction, and milepost are you at?"
+        utterance:
+          "Nadia, hold on—which bridge deck, direction, and milepost are you at?"
       },
       {
         id: "brg-safe",
@@ -265,7 +242,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       {
         id: "brg-cb",
         label: "Callback #",
-        utterance: "Give me your callback phone number and confirm whether anyone is injured."
+        utterance:
+          "Give me your callback phone number and confirm whether anyone is injured."
       },
       {
         id: "brg-status",
@@ -330,6 +308,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
         "Clicking my seatbelt back in—hazards are flashing! Staying inside with both hands off the door handle.",
       safetyNeeded:
         "People keep honking inches away—should I jump over the divider or stay in the seat?!",
+      unsafePushback:
+        "I opened the door an inch and a semi nearly clipped it—no way I can step out there!",
       statusWithUnit:
         "Thank goodness police are coming to block the lane—I am keeping my belt locked and watching the mirror.",
       statusWithoutUnit:
@@ -370,41 +350,28 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     ],
     arrivalClosingLine:
       "Wait—Patrol 22 just pulled up at the boathouse gate and the officer has eyes on a yellow jacket by the picnic shelter! He is safe!",
-    safetyKeywords: [
-      "stay put",
-      "stay right there",
-      "do not leave",
-      "don't leave",
-      "wait at",
-      "boathouse",
-      "trailhead",
-      "remain",
-      "stay where you are",
-      "call out"
+    safetyRegexes: [
+      /\b(do not|don't|never|stop)\b[^.?!]{0,35}\b(leave|wander|run|walk away)\b/i,
+      /\b(stay put|stay right there|wait at|stay where you are|remain at|boathouse sign|kiosk)\b/i
     ],
-    hazardKeywords: [
-      "wearing",
-      "jacket",
-      "age",
-      "look like",
-      "old",
-      "minute",
-      "direction",
-      "pond",
-      "water",
-      "hair"
+    unsafeRegexes: [
+      /\b(sprint|run up|leave the trailhead|walk away from the boathouse)\b/i
+    ],
+    hazardRegexes: [
+      /\b(wearing|jacket|coat|look like|how old|direction|pond|water|shirt|sneakers)\b/i
     ],
     quickUtterances: [
       {
         id: "red-loc",
         label: "Cut In: Trailhead",
-        utterance: "Arthur, listen—what exact park entrance and trailhead are you standing at?"
+        utterance:
+          "Arthur, listen—what exact park entrance and trailhead are you standing at?"
       },
       {
         id: "red-safe",
         label: "Hold Last-Seen",
         utterance:
-          "Do NOT wander off the trailhead! Stay right by the boathouse sign so officers can meet you immediately."
+          "Do not wander off the trailhead! Stay right by the boathouse sign so officers can meet you immediately."
       },
       {
         id: "red-desc",
@@ -474,6 +441,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
         "Alright—I stopped moving! Standing right against the East Boathouse Trail kiosk in a gray coat so officers spot me.",
       safetyNeeded:
         "I feel useless standing still—should I run toward the parking lot or hold here?!",
+      unsafePushback:
+        "If I sprint away, officers won't find where Leo was last seen—tell me if I should hold at the kiosk!",
       statusWithUnit:
         "Thank you for sending units straight to the boathouse—I am staying right at the wooden kiosk waving them in.",
       statusWithoutUnit:
@@ -533,6 +502,8 @@ export function selectFallbackReply(
       return r.askHazard;
     case "SAFETY_DIRECTIVE":
       return r.safetyApplied;
+    case "UNSAFE_DIRECTIVE":
+      return r.unsafePushback;
     case "STATUS_UPDATE":
       return hasUnitEnRoute ? r.statusWithUnit : r.statusWithoutUnit;
     case "CALM_REASSURE":

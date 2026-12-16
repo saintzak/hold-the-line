@@ -28,7 +28,7 @@ describe("Twilio signature & security guards", () => {
 
   it("validates WSS WebSocket handshake signature and rejects trailing slash mismatch", async () => {
     const wsUrl =
-      "wss://hold-the-line.example.workers.dev/ws/relay?mode=pstn&sessionCode=ABCD";
+      "wss://hold-the-line.example.workers.dev/ws/relay?mode=pstn&boardId=board_1234567890123456";
     const sig = await computeTwilioSignature(authToken, wsUrl);
 
     expect(await validateTwilioSignature(authToken, sig, wsUrl)).toBe(true);
@@ -36,16 +36,16 @@ describe("Twilio signature & security guards", () => {
       await validateTwilioSignature(
         authToken,
         sig,
-        "wss://hold-the-line.example.workers.dev/ws/relay/?mode=pstn&sessionCode=ABCD"
+        "wss://hold-the-line.example.workers.dev/ws/relay/?mode=pstn&boardId=board_1234567890123456"
       )
     ).toBe(false);
     expect(await validateTwilioSignature(authToken, null, wsUrl)).toBe(false);
   });
 
-  it("hashes caller IDs deterministically without exposing raw digits", async () => {
-    const h1 = await hashCallerId("+14155550199", "salt-a");
-    const h2 = await hashCallerId("+14155550199", "salt-a");
-    const h3 = await hashCallerId("+14155550199", "salt-b");
+  it("hashes caller IDs via HMAC-SHA256 deterministically without exposing raw digits", async () => {
+    const h1 = await hashCallerId("+14155550199", "secret-key-a");
+    const h2 = await hashCallerId("+14155550199", "secret-key-a");
+    const h3 = await hashCallerId("+14155550199", "secret-key-b");
 
     expect(h1).toBe(h2);
     expect(h1).not.toBe(h3);
@@ -67,13 +67,13 @@ describe("Twilio signature & security guards", () => {
     expect(isAllowedNorthAmericanNumber("4155550199")).toBe(false);
   });
 
-  it("mints 3-part HS256 JWT voice access tokens with identity and app grant", async () => {
+  it("mints 120s HS256 JWT voice access tokens with identity and app grant", async () => {
     const token = await mintTwilioVoiceAccessToken({
       accountSid: "AC_SAMPLE_TEST_ONLY",
       apiKeySid: "SK_SAMPLE_TEST_ONLY",
       apiKeySecret: "secret_key_value",
       twimlAppSid: "AP_SAMPLE_TEST_ONLY",
-      identity: "dispatcher-ABCD",
+      identity: "dispatcher-board1234",
       nowSeconds: 1_700_000_000
     });
 
@@ -83,10 +83,13 @@ describe("Twilio signature & security guards", () => {
       Buffer.from(parts[1] ?? "", "base64url").toString("utf8")
     ) as {
       sub: string;
+      iat: number;
+      exp: number;
       grants: { identity: string; voice: { outgoing: { application_sid: string } } };
     };
     expect(payload.sub).toBe("AC_SAMPLE_TEST_ONLY");
-    expect(payload.grants.identity).toBe("dispatcher-ABCD");
+    expect(payload.exp - payload.iat).toBe(120);
+    expect(payload.grants.identity).toBe("dispatcher-board1234");
     expect(payload.grants.voice.outgoing.application_sid).toBe(
       "AP_SAMPLE_TEST_ONLY"
     );

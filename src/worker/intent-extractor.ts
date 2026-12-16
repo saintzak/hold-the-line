@@ -5,152 +5,78 @@ export interface IntentAnalysis {
   intents: DispatcherIntent[];
   primary: DispatcherIntent;
   dismissive: boolean;
+  unsafeDirective: boolean;
 }
 
-const LOCATION_PATTERNS = [
-  "address",
-  "location",
-  "where are you",
-  "where is",
-  "street",
-  "apartment",
-  "apt",
-  "milepost",
-  "trail",
-  "entrance",
-  "bridge",
-  "cross street",
-  "where at"
+const LOCATION_REGEXES = [
+  /\b(address|location|where are you|where is|street|apartment|apt|milepost|trailhead|trail|entrance|bridge|cross street|where at)\b/i
 ];
 
-const CALLBACK_PATTERNS = [
-  "callback",
-  "call back",
-  "phone number",
-  "your number",
-  "number you",
-  "reach you",
-  "cell",
-  "digits",
-  "contact number"
+const CALLBACK_REGEXES = [
+  /\b(callback|call back|phone number|your number|number you|reach you|cell number|cellphone|digits|contact number)\b/i
 ];
 
-const GENERAL_SAFETY_PATTERNS = [
-  "do not ",
-  "don't ",
-  "never ",
-  "stop ",
-  "turn off",
-  "shut off",
-  "stay inside",
-  "stay put",
-  "stay right there",
-  "stay on the trail",
-  "seatbelt",
-  "buckle",
-  "hazards",
-  "lid",
-  "cover",
-  "step back",
-  "get out"
+const STATUS_REGEXES = [
+  /\b(on the way|on their way|en route|dispatched|dispatching|rolling|fire truck|engine \d+|ambulance|paramedics?|medic \d+|ems|patrol|police|officers?|help is coming)\b/i,
+  /\bsending\b[^.?!]{0,25}\b(fire|ems|medic|patrol|police|unit|engine|truck|help)\b/i
 ];
 
-const STATUS_PATTERNS = [
-  "on the way",
-  "on their way",
-  "en route",
-  "dispatched",
-  "dispatching",
-  "sending",
-  "rolling",
-  "fire truck",
-  "engine",
-  "ambulance",
-  "medic",
-  "ems",
-  "patrol",
-  "police",
-  "officers",
-  "help is coming",
-  "units"
+const CALM_REGEXES = [
+  /\b(breathe|breath|calm down|listen to me|stay with me|stay on the line|i'm here|i am here|slow down|hear me|got you)\b/i
 ];
 
-const CALM_PATTERNS = [
-  "breathe",
-  "breath",
-  "calm",
-  "listen to me",
-  "stay with me",
-  "stay on the line",
-  "i'm here",
-  "i am here",
-  "slow down",
-  "hear me",
-  "got you"
+const GENERAL_HAZARD_REGEXES = [
+  /\b(what is burning|what's burning|anyone injured|anyone hurt|how old|what does he look like|what happened|describe)\b/i
 ];
 
-const GENERAL_HAZARD_PATTERNS = [
-  "what is burning",
-  "what's burning",
-  "hurt",
-  "injured",
-  "bleeding",
-  "anyone else",
-  "wearing",
-  "look like",
-  "how old",
-  "what happened",
-  "describe",
-  "flames",
-  "smoke",
-  "traffic",
-  "pond"
+const DISMISSIVE_REGEXES = [
+  /\b(shut up|figure it out|not my problem|stop crying|whatever)\b/i
 ];
 
-const DISMISSIVE_PATTERNS = [
-  "shut up",
-  "figure it out",
-  "not my problem",
-  "stop crying",
-  "whatever"
-];
+const NEGATION_PREFIX = /\b(do not|don't|never|stop|no)\b/i;
 
-function includesAny(haystack: string, needles: string[]): boolean {
-  return needles.some((needle) => haystack.includes(needle));
+function matchesAny(text: string, patterns: RegExp[]): boolean {
+  return patterns.some((re) => re.test(text));
 }
 
 export function extractDispatcherIntent(
   utterance: string,
   scenario: ScenarioDefinition
 ): IntentAnalysis {
-  const lower = utterance.toLowerCase().trim();
+  const cleaned = utterance.trim();
   const intents: DispatcherIntent[] = [];
 
-  if (includesAny(lower, DISMISSIVE_PATTERNS)) {
+  if (matchesAny(cleaned, DISMISSIVE_REGEXES)) {
     intents.push("DISMISSIVE");
   }
-  if (
-    includesAny(lower, GENERAL_SAFETY_PATTERNS) ||
-    includesAny(lower, scenario.safetyKeywords)
-  ) {
+
+  const safetyHit = matchesAny(cleaned, scenario.safetyRegexes);
+  const unsafeHit =
+    matchesAny(cleaned, scenario.unsafeRegexes) &&
+    !NEGATION_PREFIX.test(cleaned);
+
+  if (unsafeHit) {
+    intents.push("UNSAFE_DIRECTIVE");
+  } else if (safetyHit) {
     intents.push("SAFETY_DIRECTIVE");
   }
-  if (includesAny(lower, LOCATION_PATTERNS)) {
+
+  if (matchesAny(cleaned, LOCATION_REGEXES)) {
     intents.push("ASK_LOCATION");
   }
-  if (includesAny(lower, CALLBACK_PATTERNS)) {
+  if (matchesAny(cleaned, CALLBACK_REGEXES)) {
     intents.push("ASK_CALLBACK");
   }
   if (
-    includesAny(lower, GENERAL_HAZARD_PATTERNS) ||
-    includesAny(lower, scenario.hazardKeywords)
+    matchesAny(cleaned, GENERAL_HAZARD_REGEXES) ||
+    matchesAny(cleaned, scenario.hazardRegexes)
   ) {
     intents.push("ASK_HAZARD");
   }
-  if (includesAny(lower, STATUS_PATTERNS)) {
+  if (matchesAny(cleaned, STATUS_REGEXES)) {
     intents.push("STATUS_UPDATE");
   }
-  if (includesAny(lower, CALM_PATTERNS)) {
+  if (matchesAny(cleaned, CALM_REGEXES)) {
     intents.push("CALM_REASSURE");
   }
 
@@ -161,6 +87,7 @@ export function extractDispatcherIntent(
   return {
     intents,
     primary: intents[0] ?? "GENERAL",
-    dismissive: intents.includes("DISMISSIVE")
+    dismissive: intents.includes("DISMISSIVE"),
+    unsafeDirective: unsafeHit
   };
 }

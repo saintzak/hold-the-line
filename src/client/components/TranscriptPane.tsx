@@ -34,7 +34,12 @@ export function TranscriptPane({
         </span>
       </div>
 
-      <div className="flex max-h-[300px] min-h-[210px] flex-col gap-2.5 overflow-y-auto p-3.5">
+      <div
+        role="log"
+        aria-live="polite"
+        aria-label="Live call transcript"
+        className="flex max-h-[300px] min-h-[210px] flex-col gap-2.5 overflow-y-auto p-3.5"
+      >
         {entries.length === 0 ? (
           <div className="my-auto text-center text-xs text-slate-400">
             Answer the 911 line or dial the Twilio number to open the live
@@ -74,7 +79,7 @@ export function TranscriptPane({
                     : "border-amber-500/35 bg-amber-950/15"
                 }`}
               >
-                <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2 font-mono text-[11px]">
                   <span
                     className={
                       isCaller
@@ -94,7 +99,7 @@ export function TranscriptPane({
                           : ""}
                       </span>
                     )}
-                    <span className="text-slate-500">
+                    <span className="text-slate-400">
                       {formatElapsedMmSs(entry.timestampMs)}
                     </span>
                   </div>
