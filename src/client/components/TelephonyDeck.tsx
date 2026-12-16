@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import {
   Globe,
   HandPalm,
@@ -89,6 +89,7 @@ export function TelephonyDeck({
   const [accessCode, setAccessCode] = useState("");
   const [outboundPhone, setOutboundPhone] = useState("");
   const [callingOutbound, setCallingOutbound] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   const scenarios: ScenarioSummary[] = config?.scenarios ?? [];
   const activeScenario =
@@ -248,12 +249,16 @@ export function TelephonyDeck({
               <>
                 <button
                   type="button"
-                  onClick={onBargeIn}
+                  onClick={() => {
+                    onBargeIn();
+                    inputRef.current?.focus();
+                  }}
                   disabled={!simStatus.callerSpeaking}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-md border border-amber-400 bg-amber-500/20 px-3 py-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/30 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
+                  title="Silence the caller mid-sentence so you can type or speak a command"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-md border border-[#2a3949] bg-[#0d131a] px-3 py-2.5 text-xs font-semibold text-slate-200 transition hover:border-amber-500/60 hover:text-amber-100 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <HandPalm className="h-4 w-4 shrink-0" weight="bold" />
-                  <span>Cut In (Barge-In)</span>
+                  <span>Silence Caller (Barge-In)</span>
                 </button>
                 {simStatus.sttSupported && (
                   <button
@@ -298,7 +303,7 @@ export function TelephonyDeck({
           {activeScenario && (
             <div>
               <div className="mb-1.5 font-mono text-[11px] tracking-wider text-slate-300 uppercase">
-                Tactical Dispatch Prompts (Auto-Triggers Barge-In)
+                1-Click Tactical Commands (Barges In &amp; Speaks)
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {activeScenario.quickUtterances.map((chip) => (
@@ -327,6 +332,7 @@ export function TelephonyDeck({
               Dispatcher spoken prompt
             </label>
             <input
+              ref={inputRef}
               id="dispatcher-input"
               type="text"
               value={draftText}
@@ -334,7 +340,7 @@ export function TelephonyDeck({
               disabled={!isCallActive}
               placeholder={
                 isCallActive
-                  ? "Speak or type command to interrupt caller..."
+                  ? "Type command (e.g. Where are you?) and press Send..."
                   : "Answer line above to start dispatch call"
               }
               className="flex-1 rounded-md border border-[#263546] bg-[#0b0f14] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none disabled:opacity-50"

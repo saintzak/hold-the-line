@@ -9,11 +9,13 @@ export interface IntentAnalysis {
 }
 
 const LOCATION_REGEXES = [
-  /\b(address|location|where are you|where is|street|apartment|apt|milepost|trailhead|trail|entrance|bridge|cross street|where at)\b/i
+  /\b(address|location|where|street|apartment|apt|milepost|trailhead|trail|entrance|bridge|cross street)\b/i,
+  /(?:^|[\s,])(địa chỉ|ở đâu|chỗ nào|số nhà|đường nào)(?:$|[\s,.?!])/i
 ];
 
 const CALLBACK_REGEXES = [
-  /\b(callback|call back|phone number|your number|number you|reach you|cell number|cellphone|digits|contact number)\b/i
+  /\b(callback|call back|phone number|your number|number you|reach you|cell number|cellphone|digits|contact number)\b/i,
+  /(?:^|[\s,])(số điện thoại|số gọi lại|gọi lại)(?:$|[\s,.?!])/i
 ];
 
 const STATUS_REGEXES = [

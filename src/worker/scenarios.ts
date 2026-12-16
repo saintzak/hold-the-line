@@ -82,7 +82,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     safetyRegexes: [
       /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:throw|pour|put|use|splash|dump)|stop\s+(?:trying\s+to\s+(?:throw|pour|put|use|splash|dump)|throwing|pouring|putting|using|splashing|dumping))\b[^,;.!?]{0,25}\bwater\b/i,
       /\b(?:no|never)\s+water\b/i,
-      /\b(lid|cover|smother|baking soda|turn off|shut off|kill the burner|step back|get outside|evacuate)\b/i
+      /\b(lid|cover|smother|baking soda|turn off|shut off|kill the burner|step back|get outside|evacuate)\b/i,
+      /(?:đừng|không được|không)\s+[^,;.!?]{0,20}(?:đổ|tạt|dùng)\s+nước|đậy nắp|tắt bếp/i
     ],
     unsafeRegexes: [
       /\b(throw|pour|dump|use|splash|put)\b[^,;.!?]{0,25}\bwater\b/i,
@@ -94,25 +95,25 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     quickUtterances: [
       {
         id: "oak-loc",
-        label: "Cut In: Address",
+        label: "1. Ask Address",
         utterance:
           "Devon, stop and listen—what is your exact street address and apartment?"
       },
       {
         id: "oak-safe",
-        label: "Stop Water Pour",
+        label: "2. Stop Water Pour",
         utterance:
           "Do not pour water on grease! Turn the burner off, slide a metal lid over the pan, and step back."
       },
       {
         id: "oak-cb",
-        label: "Callback #",
+        label: "3. Callback #",
         utterance:
           "Confirm your callback phone number in case we lose connection."
       },
       {
         id: "oak-status",
-        label: "Units En Route",
+        label: "4. Units En Route",
         utterance:
           "I have Engine 14 rolling to 418 Oak Street right now. Stay low near the exit door with me."
       }
@@ -230,25 +231,25 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     quickUtterances: [
       {
         id: "brg-loc",
-        label: "Cut In: Milepost",
+        label: "1. Ask Milepost",
         utterance:
           "Nadia, hold on—which bridge deck, direction, and milepost are you at?"
       },
       {
         id: "brg-safe",
-        label: "Stay Buckled",
+        label: "2. Stay Buckled",
         utterance:
           "Keep your seatbelt buckled, stay inside the car, and turn your hazard flashers on right now!"
       },
       {
         id: "brg-cb",
-        label: "Callback #",
+        label: "3. Callback #",
         utterance:
           "Give me your callback phone number and confirm whether anyone is injured."
       },
       {
         id: "brg-status",
-        label: "Patrol Rolling",
+        label: "4. Patrol Rolling",
         utterance:
           "Patrol 22 is dispatched to block Northbound Milepost 6. Keep your head against the headrest."
       }
@@ -364,25 +365,25 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     quickUtterances: [
       {
         id: "red-loc",
-        label: "Cut In: Trailhead",
+        label: "1. Ask Trailhead",
         utterance:
           "Arthur, listen—what exact park entrance and trailhead are you standing at?"
       },
       {
         id: "red-safe",
-        label: "Hold Last-Seen",
+        label: "2. Hold Last-Seen",
         utterance:
           "Do not wander off the trailhead! Stay right by the boathouse sign so officers can meet you immediately."
       },
       {
         id: "red-desc",
-        label: "Child & Callback",
+        label: "3. Child & Callback",
         utterance:
           "What is Leo wearing, which direction did he head, and what is your callback phone number?"
       },
       {
         id: "red-status",
-        label: "Search Units",
+        label: "4. Search Units",
         utterance:
           "Patrol 22 and Rescue Engine 14 are closing on East Boathouse Trail now. Keep your phone line open."
       }

@@ -181,6 +181,15 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     expect(unpunctStopGetOut.unsafeDirective).toBe(true);
     expect(unpunctStopGetOut.intents).not.toContain("SAFETY_DIRECTIVE");
 
+    const bareWhere = extractDispatcherIntent("Where?", oak);
+    expect(bareWhere.intents).toContain("ASK_LOCATION");
+
+    const vnWhere = extractDispatcherIntent("địa chỉ ở đâu?", oak);
+    expect(vnWhere.intents).toContain("ASK_LOCATION");
+
+    const everywhereFalse = extractDispatcherIntent("smoke is everywhere", oak);
+    expect(everywhereFalse.intents).not.toContain("ASK_LOCATION");
+
     const falseSubstrings = extractDispatcherIntent(
       "It seems we have valid problems, adapt quickly, excellent",
       oak
