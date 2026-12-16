@@ -196,7 +196,11 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const existing = this.loadState(boardId, linkCode, scenarioId);
 
       if (isRelay) {
-        if (modeParam === "sim" && existing.mode !== "sim") {
+        if (
+          modeParam === "sim" &&
+          existing.mode !== "sim" &&
+          existing.status !== "COMPLETED"
+        ) {
           return new Response(
             "Simulator cannot attach to a live telephony session.",
             { status: 403 }
@@ -222,6 +226,17 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.ctx.acceptWebSocket(server, [role]);
 
       if (!isRelay) {
+        if (existing.linkCode && existing.linkCode !== "000000") {
+          this.ctx.waitUntil(
+            this.env.BUDGET_GUARD_DO.getByName(
+              "global-budget-guard"
+            ).refreshBoardLink(
+              existing.linkCode,
+              existing.boardId,
+              existing.scenarioId
+            )
+          );
+        }
         server.send(
           JSON.stringify({
             type: "snapshot",
@@ -479,6 +494,17 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
     const current = this.loadState();
     if (msg.type === "sync") {
+      if (current.linkCode && current.linkCode !== "000000") {
+        this.ctx.waitUntil(
+          this.env.BUDGET_GUARD_DO.getByName(
+            "global-budget-guard"
+          ).refreshBoardLink(
+            current.linkCode,
+            current.boardId,
+            current.scenarioId
+          )
+        );
+      }
       ws.send(
         JSON.stringify({
           type: "snapshot",

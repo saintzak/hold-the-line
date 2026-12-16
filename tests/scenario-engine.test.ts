@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ScenarioId } from "../src/shared/protocol";
 import { extractDispatcherIntent } from "../src/worker/intent-extractor";
-import { normalizeForSpeech } from "../src/worker/llm-gateway";
+import {
+  normalizeForSpeech,
+  resetProviderCooldowns,
+  streamCallerReply
+} from "../src/worker/llm-gateway";
 import {
   IDLE_HANGUP_MS,
   MAX_CALL_DURATION_MS,
@@ -107,8 +111,9 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     expect(state.interruptCount).toBe(2);
   });
 
-  it("blocks false substring matches and catches unsafe grease-fire directives", () => {
+  it("blocks false substring matches, clause-scoped negations, and unsafe directives", () => {
     const oak = getScenario("grease-fire-oak");
+    const bridge = getScenario("bridge-collision-harbor");
 
     const dontKnow = extractDispatcherIntent("I don't know", oak);
     expect(dontKnow.intents).not.toContain("SAFETY_DIRECTIVE");
@@ -120,6 +125,32 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     expect(unsafeWater.unsafeDirective).toBe(true);
     expect(unsafeWater.intents).toContain("UNSAFE_DIRECTIVE");
     expect(unsafeWater.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const dontPanicThrow = extractDispatcherIntent(
+      "Don't panic, throw water on it",
+      oak
+    );
+    expect(dontPanicThrow.unsafeDirective).toBe(true);
+    expect(dontPanicThrow.intents).toContain("UNSAFE_DIRECTIVE");
+    expect(dontPanicThrow.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const noTimePour = extractDispatcherIntent("No time, pour water on it", oak);
+    expect(noTimePour.unsafeDirective).toBe(true);
+    expect(noTimePour.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const stopGetOut = extractDispatcherIntent(
+      "Stop! Get out and wave them down",
+      bridge
+    );
+    expect(stopGetOut.unsafeDirective).toBe(true);
+    expect(stopGetOut.intents).not.toContain("SAFETY_DIRECTIVE");
+
+    const safeLid = extractDispatcherIntent(
+      "Do not throw water, put a lid on it",
+      oak
+    );
+    expect(safeLid.unsafeDirective).toBe(false);
+    expect(safeLid.intents).toContain("SAFETY_DIRECTIVE");
 
     const falseSubstrings = extractDispatcherIntent(
       "It seems we have valid problems, adapt quickly, excellent",
@@ -142,14 +173,14 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     const initialPanic = state.panicLevel;
     const afterUnsafe = applyDispatcherPrompt(
       state,
-      "Yes, throw the water on it!",
+      "Don't panic, throw water on it!",
       t0 + 2000
     ).state;
     expect(afterUnsafe.facts.safetyDirective.unlocked).toBe(false);
     expect(afterUnsafe.panicLevel).toBeGreaterThanOrEqual(initialPanic);
   });
 
-  it("forces newly unlocked facts into requiredPhrases and deterministic replies", () => {
+  it("forces newly unlocked facts into requiredPhrases once without repeating", async () => {
     const t0 = 1_700_000_000_000;
     let state = createInitialState(
       "board-test-00000005",
@@ -166,8 +197,38 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     );
     expect(res.plan?.requiredPhrases).toContain("418 Oak Street, Apartment 4B");
     expect(res.plan?.requiredPhrases).toContain("555-0148");
-    expect(res.plan?.deterministicReply).toContain("418 Oak Street, Apartment 4B");
-    expect(res.plan?.deterministicReply).toContain("555-0148");
+    expect(res.plan?.systemPrompt).toContain("WITHOUT repeating");
+
+    resetProviderCooldowns();
+    const originalFetch = globalThis.fetch;
+    try {
+      const ssePayload = [
+        'data: {"choices":[{"delta":{"content":"Please hurry, "}}]}\n\n',
+        'data: {"choices":[{"delta":{"content":"the smoke is getting thick!"}}]}\n\n',
+        "data: [DONE]\n\n"
+      ].join("");
+
+      globalThis.fetch = (async () =>
+        new Response(ssePayload, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream" }
+        })) as typeof fetch;
+
+      const tokens: string[] = [];
+      const provider = await streamCallerReply({
+        plan: res.plan!,
+        env: { GROQ_API_KEY: "test-groq-key" },
+        signal: new AbortController().signal,
+        onToken: (tok) => tokens.push(tok)
+      });
+
+      expect(provider).toBe("groq");
+      const full = tokens.join("");
+      const addressMatches = full.match(/418 Oak Street, Apartment 4B/g) ?? [];
+      expect(addressMatches.length).toBe(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
   });
 
   it("produces identical Grade S debrief JSON across 10 deterministic golden runs", () => {

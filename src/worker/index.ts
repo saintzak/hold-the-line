@@ -139,6 +139,7 @@ function buildConversationRelayTwiml(params: {
   mode: SessionMode;
   leaseId: string;
   hints: string;
+  sayBeforeConnect?: string;
 }): string {
   const relayUrl = `${params.wsOrigin}/ws/relay?mode=${encodeURIComponent(
     params.mode
@@ -148,9 +149,12 @@ function buildConversationRelayTwiml(params: {
   }/api/twilio/connect-action?leaseId=${encodeURIComponent(params.leaseId)}`;
   const greeting =
     "Hold the Line dispatch simulation. This call is transcribed. You are the 911 dispatcher: press 1 for fire, 2 for medics, 3 for police. Connecting caller now.";
+  const preamble = params.sayBeforeConnect
+    ? `\n  <Say>${escapeXml(params.sayBeforeConnect)}</Say>`
+    : "";
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<Response>
+<Response>${preamble}
   <Connect action="${escapeXml(actionUrl)}">
     <ConversationRelay url="${escapeXml(relayUrl)}" welcomeGreeting="${escapeXml(
       greeting
@@ -184,12 +188,20 @@ export default {
         mode?: SessionMode;
       };
       const boardId = generateBoardId();
-      const linkCode = generateNumericLinkCode();
       const scenarioId = getScenario(body.scenarioId).id;
       const mode: SessionMode = body.mode ?? "sim";
 
       const guard = getBudgetGuardStub(env);
-      await guard.registerBoardLink(linkCode, boardId, scenarioId);
+      let linkCode = generateNumericLinkCode();
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const registered = await guard.registerBoardLink(
+          linkCode,
+          boardId,
+          scenarioId
+        );
+        if (registered) break;
+        linkCode = generateNumericLinkCode();
+      }
 
       const stub = getSessionStub(env, boardId);
       const initUrl = new URL(request.url);
@@ -358,7 +370,8 @@ export default {
         formParams.CallSid ||
         `lease-${generateBoardId().slice(0, 12)}`;
       const digits = (formParams.Digits || "").trim();
-      const skipped = url.searchParams.get("skip") === "1" || digits === "";
+      const skipped =
+        url.searchParams.get("skip") === "1" || digits === "" || digits === "#";
 
       let boardId: string | null = null;
       let matchedLink = false;
@@ -369,6 +382,11 @@ export default {
           matchedLink = true;
         }
       }
+
+      const sayBeforeConnect =
+        !skipped && !matchedLink
+          ? "Board code not found. Starting a solo shift."
+          : undefined;
 
       if (!boardId) {
         boardId = generateBoardId();
@@ -408,7 +426,8 @@ export default {
           scenarioId: scenario.id,
           mode: "pstn",
           leaseId,
-          hints: scenario.sttHints
+          hints: scenario.sttHints,
+          sayBeforeConnect
         })
       );
     }

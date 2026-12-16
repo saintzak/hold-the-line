@@ -50,23 +50,16 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function ensureRequiredFactsPrepend(
-  plan: CallerTurnPlan,
-  onToken: (token: string, last: boolean) => void
-): Set<string> {
-  const emitted = new Set<string>();
-  for (const phrase of plan.requiredPhrases) {
-    const normalizedPhrase = normalizeForSpeech(phrase);
-    onToken(`${normalizedPhrase}—`, false);
-    emitted.add(phrase);
-  }
-  return emitted;
+function formatRequiredFactsPrefix(requiredPhrases: string[]): string {
+  if (requiredPhrases.length === 0) return "";
+  return `${requiredPhrases.map((p) => normalizeForSpeech(p)).join(", ")}—`;
 }
 
 async function tryGroqStream(
   apiKey: string,
   plan: CallerTurnPlan,
   signal: AbortSignal,
+  emitPrefixOnce: () => void,
   onToken: (token: string, last: boolean) => void
 ): Promise<boolean> {
   if (Date.now() < providerCooldowns.groqUntil) {
@@ -141,7 +134,7 @@ async function tryGroqStream(
             if (!receivedFirstToken) {
               receivedFirstToken = true;
               clearTimeout(ttftTimer);
-              ensureRequiredFactsPrepend(plan, onToken);
+              emitPrefixOnce();
             }
             onToken(chunk, false);
           }
@@ -167,6 +160,7 @@ async function tryGeminiStream(
   apiKey: string,
   plan: CallerTurnPlan,
   signal: AbortSignal,
+  emitPrefixOnce: () => void,
   onToken: (token: string, last: boolean) => void
 ): Promise<boolean> {
   if (Date.now() < providerCooldowns.geminiUntil) {
@@ -234,7 +228,7 @@ async function tryGeminiStream(
             if (!receivedFirstToken) {
               receivedFirstToken = true;
               clearTimeout(ttftTimer);
-              ensureRequiredFactsPrepend(plan, onToken);
+              emitPrefixOnce();
             }
             onToken(chunk, false);
           }
@@ -288,9 +282,25 @@ export async function streamCallerReply(params: {
 }): Promise<"groq" | "gemini" | "scripted-fallback"> {
   const { plan, env, signal, onToken } = params;
   const chunkDelayMs = params.chunkDelayMs ?? 30;
+  let prefixEmitted = false;
+
+  const emitPrefixOnce = () => {
+    if (prefixEmitted) return;
+    const prefix = formatRequiredFactsPrefix(plan.requiredPhrases);
+    if (prefix) {
+      onToken(prefix, false);
+    }
+    prefixEmitted = true;
+  };
 
   if (env.GROQ_API_KEY && env.GROQ_API_KEY.trim().length > 0) {
-    const ok = await tryGroqStream(env.GROQ_API_KEY.trim(), plan, signal, onToken);
+    const ok = await tryGroqStream(
+      env.GROQ_API_KEY.trim(),
+      plan,
+      signal,
+      emitPrefixOnce,
+      onToken
+    );
     if (ok || signal.aborted) return "groq";
   }
 
@@ -299,11 +309,19 @@ export async function streamCallerReply(params: {
       env.GEMINI_API_KEY.trim(),
       plan,
       signal,
+      emitPrefixOnce,
       onToken
     );
     if (ok || signal.aborted) return "gemini";
   }
 
-  await streamTextChunks(plan.deterministicReply, signal, chunkDelayMs, onToken);
+  let fallbackText = plan.deterministicReply;
+  if (prefixEmitted && plan.requiredPhrases.length > 0) {
+    const prefix = formatRequiredFactsPrefix(plan.requiredPhrases);
+    if (fallbackText.startsWith(prefix)) {
+      fallbackText = fallbackText.slice(prefix.length);
+    }
+  }
+  await streamTextChunks(fallbackText, signal, chunkDelayMs, onToken);
   return "scripted-fallback";
 }

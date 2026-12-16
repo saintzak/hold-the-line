@@ -1,14 +1,32 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  LEASE_TTL_MS,
+  LINK_CODE_TTL_MS,
+  MAX_CONCURRENT_LIVE_CALLS,
+  MAX_DAILY_LIVE_SECONDS,
+  MIN_SAFE_BALANCE_USD,
+  evaluateAndAcquireLiveCall,
+  getUtcDayKey,
+  registerBoardLinkSafe,
+  releaseLiveCallLease,
+  resolveAndRefreshBoardLink,
+  type ActiveCallLease,
+  type BudgetStore,
+  type LinkCodeRecord,
+  type LiveCallPermit,
+  type QuotaRow
+} from "./budget-logic";
 
-export const CALLER_WINDOW_MS = 24 * 60 * 60 * 1000;
-export const MAX_CALLS_PER_CALLER_WINDOW = 6;
-export const MAX_OUTBOUND_PER_DEST_WINDOW = 3;
-export const MAX_CONCURRENT_LIVE_CALLS = 3;
-export const MAX_DAILY_LIVE_SECONDS = 45 * 60;
-export const LEASE_TTL_MS = 6 * 60 * 1000;
-export const LINK_CODE_TTL_MS = 15 * 60 * 1000;
+export {
+  CALLER_WINDOW_MS,
+  MAX_CALLS_PER_CALLER_WINDOW,
+  MAX_CONCURRENT_LIVE_CALLS,
+  MAX_DAILY_LIVE_SECONDS,
+  MAX_OUTBOUND_PER_DEST_WINDOW
+} from "./budget-logic";
+export type { LiveCallPermit } from "./budget-logic";
+
 export const BALANCE_CACHE_TTL_MS = 60 * 1000;
-export const MIN_SAFE_BALANCE_USD = 4.0;
 
 export interface AppEnv {
   ASSETS: Fetcher;
@@ -28,23 +46,198 @@ export interface AppEnv {
   KILL_SWITCH?: string;
 }
 
-export interface LiveCallPermit {
-  allowed: boolean;
-  reason?: string;
-}
-
 export interface BalanceStatus {
   ok: boolean;
   balanceUsd: number | null;
 }
 
-function getUtcDayKey(nowMs: number): string {
-  return new Date(nowMs).toISOString().slice(0, 10);
+class SqlBudgetStore implements BudgetStore {
+  constructor(private readonly sql: SqlStorage) {}
+
+  pruneExpired(nowMs: number): void {
+    this.sql.exec(
+      "DELETE FROM active_calls WHERE ? - started_at_ms > ?",
+      nowMs,
+      LEASE_TTL_MS
+    );
+    this.sql.exec("DELETE FROM link_codes WHERE expires_at_ms <= ?", nowMs);
+  }
+
+  getDailySeconds(dayUtc: string): number {
+    const row = this.sql
+      .exec<{ total_seconds: number }>(
+        "SELECT total_seconds FROM daily_usage WHERE day_utc = ?",
+        dayUtc
+      )
+      .toArray()[0];
+    return row?.total_seconds ?? 0;
+  }
+
+  addDailySeconds(dayUtc: string, addSeconds: number): void {
+    this.sql.exec(
+      `INSERT INTO daily_usage (day_utc, total_seconds)
+       VALUES (?, ?)
+       ON CONFLICT(day_utc) DO UPDATE SET
+         total_seconds = total_seconds + excluded.total_seconds`,
+      dayUtc,
+      addSeconds
+    );
+  }
+
+  countActiveCallsExcluding(leaseId: string): number {
+    const row = this.sql
+      .exec<{ cnt: number }>(
+        "SELECT COUNT(*) AS cnt FROM active_calls WHERE lease_id != ?",
+        leaseId
+      )
+      .toArray()[0];
+    return row?.cnt ?? 0;
+  }
+
+  countAllActiveCalls(): number {
+    const row = this.sql
+      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM active_calls")
+      .toArray()[0];
+    return row?.cnt ?? 0;
+  }
+
+  getActiveCall(leaseId: string): ActiveCallLease | null {
+    const row = this.sql
+      .exec<{ lease_id: string; channel: string; started_at_ms: number }>(
+        "SELECT lease_id, channel, started_at_ms FROM active_calls WHERE lease_id = ?",
+        leaseId
+      )
+      .toArray()[0];
+    if (!row) return null;
+    return {
+      leaseId: row.lease_id,
+      channel: row.channel,
+      startedAtMs: row.started_at_ms
+    };
+  }
+
+  upsertActiveCall(lease: ActiveCallLease): void {
+    this.sql.exec(
+      `INSERT INTO active_calls (lease_id, channel, started_at_ms)
+       VALUES (?, ?, ?)
+       ON CONFLICT(lease_id) DO UPDATE SET
+         channel = excluded.channel,
+         started_at_ms = excluded.started_at_ms`,
+      lease.leaseId,
+      lease.channel,
+      lease.startedAtMs
+    );
+  }
+
+  deleteActiveCall(leaseId: string): void {
+    this.sql.exec("DELETE FROM active_calls WHERE lease_id = ?", leaseId);
+  }
+
+  getCallerQuota(callerHash: string): QuotaRow | null {
+    const row = this.sql
+      .exec<{ window_start_ms: number; call_count: number }>(
+        "SELECT window_start_ms, call_count FROM caller_quotas WHERE caller_hash = ?",
+        callerHash
+      )
+      .toArray()[0];
+    if (!row) return null;
+    return { windowStartMs: row.window_start_ms, callCount: row.call_count };
+  }
+
+  upsertCallerQuota(callerHash: string, row: QuotaRow): void {
+    this.sql.exec(
+      `INSERT INTO caller_quotas (caller_hash, window_start_ms, call_count)
+       VALUES (?, ?, ?)
+       ON CONFLICT(caller_hash) DO UPDATE SET
+         window_start_ms = excluded.window_start_ms,
+         call_count = excluded.call_count`,
+      callerHash,
+      row.windowStartMs,
+      row.callCount
+    );
+  }
+
+  getDestQuota(destHash: string): QuotaRow | null {
+    const row = this.sql
+      .exec<{ window_start_ms: number; call_count: number }>(
+        "SELECT window_start_ms, call_count FROM dest_quotas WHERE dest_hash = ?",
+        destHash
+      )
+      .toArray()[0];
+    if (!row) return null;
+    return { windowStartMs: row.window_start_ms, callCount: row.call_count };
+  }
+
+  upsertDestQuota(destHash: string, row: QuotaRow): void {
+    this.sql.exec(
+      `INSERT INTO dest_quotas (dest_hash, window_start_ms, call_count)
+       VALUES (?, ?, ?)
+       ON CONFLICT(dest_hash) DO UPDATE SET
+         window_start_ms = excluded.window_start_ms,
+         call_count = excluded.call_count`,
+      destHash,
+      row.windowStartMs,
+      row.callCount
+    );
+  }
+
+  getBoardLink(linkCode: string, nowMs: number): LinkCodeRecord | null {
+    const row = this.sql
+      .exec<{
+        link_code: string;
+        board_id: string;
+        scenario_id: string;
+        expires_at_ms: number;
+      }>(
+        "SELECT link_code, board_id, scenario_id, expires_at_ms FROM link_codes WHERE link_code = ? AND expires_at_ms > ?",
+        linkCode.trim(),
+        nowMs
+      )
+      .toArray()[0];
+    if (!row) return null;
+    return {
+      linkCode: row.link_code,
+      boardId: row.board_id,
+      scenarioId: row.scenario_id,
+      expiresAtMs: row.expires_at_ms
+    };
+  }
+
+  insertOrKeepBoardLink(record: LinkCodeRecord): void {
+    this.sql.exec(
+      `INSERT INTO link_codes (link_code, board_id, scenario_id, expires_at_ms)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(link_code) DO UPDATE SET
+         scenario_id = excluded.scenario_id,
+         expires_at_ms = excluded.expires_at_ms
+       WHERE link_codes.board_id = excluded.board_id`,
+      record.linkCode,
+      record.boardId,
+      record.scenarioId,
+      record.expiresAtMs
+    );
+  }
+
+  refreshBoardLinkExpiry(
+    linkCode: string,
+    boardId: string,
+    expiresAtMs: number
+  ): void {
+    this.sql.exec(
+      "UPDATE link_codes SET expires_at_ms = ? WHERE link_code = ? AND board_id = ?",
+      expiresAtMs,
+      linkCode.trim(),
+      boardId
+    );
+  }
 }
 
 export class BudgetGuardDO extends DurableObject<AppEnv> {
+  private readonly store: SqlBudgetStore;
+
   constructor(ctx: DurableObjectState, env: AppEnv) {
     super(ctx, env);
+    this.store = new SqlBudgetStore(this.ctx.storage.sql);
     ctx.blockConcurrencyWhile(async () => {
       this.ctx.storage.sql.exec(`
         CREATE TABLE IF NOT EXISTS caller_quotas (
@@ -81,35 +274,40 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
     });
   }
 
-  private pruneExpiredState(nowMs: number): void {
-    this.ctx.storage.sql.exec(
-      "DELETE FROM active_calls WHERE ? - started_at_ms > ?",
-      nowMs,
-      LEASE_TTL_MS
-    );
-    this.ctx.storage.sql.exec(
-      "DELETE FROM link_codes WHERE expires_at_ms <= ?",
-      nowMs
+  async registerBoardLink(
+    linkCode: string,
+    boardId: string,
+    scenarioId: string
+  ): Promise<boolean> {
+    return registerBoardLinkSafe(
+      this.store,
+      linkCode,
+      boardId,
+      scenarioId,
+      Date.now()
     );
   }
 
-  async registerBoardLink(
+  async refreshBoardLink(
     linkCode: string,
     boardId: string,
     scenarioId: string
   ): Promise<void> {
     const now = Date.now();
-    this.pruneExpiredState(now);
-    this.ctx.storage.sql.exec(
-      `INSERT INTO link_codes (link_code, board_id, scenario_id, expires_at_ms)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(link_code) DO UPDATE SET
-         board_id = excluded.board_id,
-         scenario_id = excluded.scenario_id,
-         expires_at_ms = excluded.expires_at_ms`,
+    this.store.pruneExpired(now);
+    const existing = this.store.getBoardLink(linkCode, now);
+    if (!existing) {
+      this.store.insertOrKeepBoardLink({
+        linkCode,
+        boardId,
+        scenarioId,
+        expiresAtMs: now + LINK_CODE_TTL_MS
+      });
+      return;
+    }
+    this.store.refreshBoardLinkExpiry(
       linkCode,
       boardId,
-      scenarioId,
       now + LINK_CODE_TTL_MS
     );
   }
@@ -117,22 +315,7 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
   async resolveBoardLink(
     linkCode: string
   ): Promise<{ boardId: string; scenarioId: string } | null> {
-    const now = Date.now();
-    this.pruneExpiredState(now);
-    const row = this.ctx.storage.sql
-      .exec<{ board_id: string; scenario_id: string }>(
-        "SELECT board_id, scenario_id FROM link_codes WHERE link_code = ? AND expires_at_ms > ?",
-        linkCode.trim(),
-        now
-      )
-      .toArray()[0];
-    if (!row) return null;
-    this.ctx.storage.sql.exec(
-      "UPDATE link_codes SET expires_at_ms = ? WHERE link_code = ?",
-      now + LINK_CODE_TTL_MS,
-      linkCode.trim()
-    );
-    return { boardId: row.board_id, scenarioId: row.scenario_id };
+    return resolveAndRefreshBoardLink(this.store, linkCode, Date.now());
   }
 
   async checkBalanceFloor(): Promise<BalanceStatus> {
@@ -202,122 +385,13 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
     callerHash?: string;
     destHash?: string;
   }): Promise<LiveCallPermit> {
-    if (this.env.KILL_SWITCH === "true") {
-      return { allowed: false, reason: "Simulation line paused by kill switch." };
-    }
-
     const balance = await this.checkBalanceFloor();
-    if (!balance.ok) {
-      return {
-        allowed: false,
-        reason: "Simulation promotional credit floor reached."
-      };
-    }
-
-    const now = Date.now();
-    this.pruneExpiredState(now);
-
-    const dayKey = getUtcDayKey(now);
-    const usageRow = this.ctx.storage.sql
-      .exec<{ total_seconds: number }>(
-        "SELECT total_seconds FROM daily_usage WHERE day_utc = ?",
-        dayKey
-      )
-      .toArray()[0];
-    if (usageRow && usageRow.total_seconds >= MAX_DAILY_LIVE_SECONDS) {
-      return {
-        allowed: false,
-        reason: "Daily live telephony demo minutes exhausted."
-      };
-    }
-
-    const activeRow = this.ctx.storage.sql
-      .exec<{ cnt: number }>(
-        "SELECT COUNT(*) AS cnt FROM active_calls WHERE lease_id != ?",
-        params.leaseId
-      )
-      .toArray()[0];
-    if ((activeRow?.cnt ?? 0) >= MAX_CONCURRENT_LIVE_CALLS) {
-      return {
-        allowed: false,
-        reason: "All live demo lines are currently busy; please retry shortly."
-      };
-    }
-
-    if (params.callerHash) {
-      const callerRow = this.ctx.storage.sql
-        .exec<{ window_start_ms: number; call_count: number }>(
-          "SELECT window_start_ms, call_count FROM caller_quotas WHERE caller_hash = ?",
-          params.callerHash
-        )
-        .toArray()[0];
-
-      if (!callerRow || now - callerRow.window_start_ms >= CALLER_WINDOW_MS) {
-        this.ctx.storage.sql.exec(
-          `INSERT INTO caller_quotas (caller_hash, window_start_ms, call_count)
-           VALUES (?, ?, 1)
-           ON CONFLICT(caller_hash) DO UPDATE SET
-             window_start_ms = excluded.window_start_ms,
-             call_count = 1`,
-          params.callerHash,
-          now
-        );
-      } else if (callerRow.call_count >= MAX_CALLS_PER_CALLER_WINDOW) {
-        return {
-          allowed: false,
-          reason: "Daily caller demo quota reached."
-        };
-      } else {
-        this.ctx.storage.sql.exec(
-          "UPDATE caller_quotas SET call_count = call_count + 1 WHERE caller_hash = ?",
-          params.callerHash
-        );
-      }
-    }
-
-    if (params.destHash) {
-      const destRow = this.ctx.storage.sql
-        .exec<{ window_start_ms: number; call_count: number }>(
-          "SELECT window_start_ms, call_count FROM dest_quotas WHERE dest_hash = ?",
-          params.destHash
-        )
-        .toArray()[0];
-
-      if (!destRow || now - destRow.window_start_ms >= CALLER_WINDOW_MS) {
-        this.ctx.storage.sql.exec(
-          `INSERT INTO dest_quotas (dest_hash, window_start_ms, call_count)
-           VALUES (?, ?, 1)
-           ON CONFLICT(dest_hash) DO UPDATE SET
-             window_start_ms = excluded.window_start_ms,
-             call_count = 1`,
-          params.destHash,
-          now
-        );
-      } else if (destRow.call_count >= MAX_OUTBOUND_PER_DEST_WINDOW) {
-        return {
-          allowed: false,
-          reason: "Daily outbound quota reached for this destination number."
-        };
-      } else {
-        this.ctx.storage.sql.exec(
-          "UPDATE dest_quotas SET call_count = call_count + 1 WHERE dest_hash = ?",
-          params.destHash
-        );
-      }
-    }
-
-    this.ctx.storage.sql.exec(
-      `INSERT INTO active_calls (lease_id, channel, started_at_ms)
-       VALUES (?, ?, ?)
-       ON CONFLICT(lease_id) DO UPDATE SET
-         channel = excluded.channel,
-         started_at_ms = excluded.started_at_ms`,
-      params.leaseId,
-      params.channel,
-      now
-    );
-
-    return { allowed: true };
+    return evaluateAndAcquireLiveCall(this.store, {
+      ...params,
+      balanceOk: balance.ok,
+      killSwitchActive: this.env.KILL_SWITCH === "true",
+      nowMs: Date.now()
+    });
   }
 
   async canMintWebRtcToken(): Promise<LiveCallPermit> {
@@ -333,25 +407,15 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
     }
 
     const now = Date.now();
-    this.pruneExpiredState(now);
-    const dayKey = getUtcDayKey(now);
-    const usageRow = this.ctx.storage.sql
-      .exec<{ total_seconds: number }>(
-        "SELECT total_seconds FROM daily_usage WHERE day_utc = ?",
-        dayKey
-      )
-      .toArray()[0];
-    if (usageRow && usageRow.total_seconds >= MAX_DAILY_LIVE_SECONDS) {
+    this.store.pruneExpired(now);
+    if (this.store.getDailySeconds(getUtcDayKey(now)) >= MAX_DAILY_LIVE_SECONDS) {
       return {
         allowed: false,
         reason: "Daily live telephony demo minutes exhausted."
       };
     }
 
-    const activeRow = this.ctx.storage.sql
-      .exec<{ cnt: number }>("SELECT COUNT(*) AS cnt FROM active_calls")
-      .toArray()[0];
-    if ((activeRow?.cnt ?? 0) >= MAX_CONCURRENT_LIVE_CALLS) {
+    if (this.store.countAllActiveCalls() >= MAX_CONCURRENT_LIVE_CALLS) {
       return {
         allowed: false,
         reason: "All live demo lines are currently busy; please retry shortly."
@@ -360,31 +424,15 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
     return { allowed: true };
   }
 
-  async releaseLiveCall(leaseId: string, durationSeconds: number): Promise<void> {
-    const now = Date.now();
-    const existing = this.ctx.storage.sql
-      .exec<{ lease_id: string }>(
-        "SELECT lease_id FROM active_calls WHERE lease_id = ?",
-        leaseId
-      )
-      .toArray()[0];
-
-    this.ctx.storage.sql.exec(
-      "DELETE FROM active_calls WHERE lease_id = ?",
-      leaseId
+  async releaseLiveCall(
+    leaseId: string,
+    durationSeconds: number
+  ): Promise<number> {
+    return releaseLiveCallLease(
+      this.store,
+      leaseId,
+      durationSeconds,
+      Date.now()
     );
-
-    if (existing && durationSeconds > 0) {
-      const clamped = Math.min(360, Math.round(durationSeconds));
-      const dayKey = getUtcDayKey(now);
-      this.ctx.storage.sql.exec(
-        `INSERT INTO daily_usage (day_utc, total_seconds)
-         VALUES (?, ?)
-         ON CONFLICT(day_utc) DO UPDATE SET
-           total_seconds = total_seconds + excluded.total_seconds`,
-        dayKey,
-        clamped
-      );
-    }
   }
 }

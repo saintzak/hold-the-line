@@ -18,7 +18,7 @@ const CALLBACK_REGEXES = [
 
 const STATUS_REGEXES = [
   /\b(on the way|on their way|en route|dispatched|dispatching|rolling|fire truck|engine \d+|ambulance|paramedics?|medic \d+|ems|patrol|police|officers?|help is coming)\b/i,
-  /\bsending\b[^.?!]{0,25}\b(fire|ems|medic|patrol|police|unit|engine|truck|help)\b/i
+  /\bsending\b[^,;.!?]{0,25}\b(fire|ems|medic|patrol|police|unit|engine|truck|help)\b/i
 ];
 
 const CALM_REGEXES = [
@@ -33,10 +33,18 @@ const DISMISSIVE_REGEXES = [
   /\b(shut up|figure it out|not my problem|stop crying|whatever)\b/i
 ];
 
-const NEGATION_PREFIX = /\b(do not|don't|never|stop|no)\b/i;
+const CLAUSE_NEGATED_ACTION =
+  /\b(?:do not|don't|never|stop)\s+(?:\w+\s+){0,2}(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)\b/i;
 
 function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((re) => re.test(text));
+}
+
+function splitClauses(text: string): string[] {
+  return text
+    .split(/[,;.!?]+/)
+    .map((c) => c.trim())
+    .filter(Boolean);
 }
 
 export function extractDispatcherIntent(
@@ -44,20 +52,32 @@ export function extractDispatcherIntent(
   scenario: ScenarioDefinition
 ): IntentAnalysis {
   const cleaned = utterance.trim();
+  const clauses = splitClauses(cleaned);
   const intents: DispatcherIntent[] = [];
 
   if (matchesAny(cleaned, DISMISSIVE_REGEXES)) {
     intents.push("DISMISSIVE");
   }
 
-  const safetyHit = matchesAny(cleaned, scenario.safetyRegexes);
-  const unsafeHit =
-    matchesAny(cleaned, scenario.unsafeRegexes) &&
-    !NEGATION_PREFIX.test(cleaned);
+  let unsafeClauseFound = false;
+  let safeClauseFound = false;
 
-  if (unsafeHit) {
+  for (const clause of clauses) {
+    const clauseNegated = CLAUSE_NEGATED_ACTION.test(clause);
+    const clauseUnsafe =
+      matchesAny(clause, scenario.unsafeRegexes) && !clauseNegated;
+    if (clauseUnsafe) {
+      unsafeClauseFound = true;
+      continue;
+    }
+    if (matchesAny(clause, scenario.safetyRegexes)) {
+      safeClauseFound = true;
+    }
+  }
+
+  if (unsafeClauseFound) {
     intents.push("UNSAFE_DIRECTIVE");
-  } else if (safetyHit) {
+  } else if (safeClauseFound) {
     intents.push("SAFETY_DIRECTIVE");
   }
 
@@ -88,6 +108,6 @@ export function extractDispatcherIntent(
     intents,
     primary: intents[0] ?? "GENERAL",
     dismissive: intents.includes("DISMISSIVE"),
-    unsafeDirective: unsafeHit
+    unsafeDirective: unsafeClauseFound
   };
 }

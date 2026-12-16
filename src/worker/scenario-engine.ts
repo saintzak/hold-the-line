@@ -23,7 +23,7 @@ export const IDLE_HANGUP_MS = 25_000;
 export const MAX_LLM_TURNS_PER_SESSION = 24;
 const TRANSIT_DURATION_SECONDS = 14;
 const STAGING_PROGRESS_CAP = 0.35;
-const LIVE_GREETING_OVERHEAD_MS = 6_500;
+const LIVE_GREETING_OVERHEAD_MS = 10_500;
 const CLOSING_PLAYBACK_BUFFER_MS = 7_500;
 
 export interface CallerTurnPlan {
@@ -362,9 +362,9 @@ function buildLlmPrompts(
 
   const requiredInstruction =
     requiredPhrases.length > 0
-      ? `CRITICAL: You MUST speak these exact detail(s) aloud in this reply: ${requiredPhrases.join(
+      ? `You have just said: "${requiredPhrases.join(
           " and "
-        )}.`
+        )}". Continue naturally in character WITHOUT repeating those exact details.`
       : "";
 
   const systemPrompt = [

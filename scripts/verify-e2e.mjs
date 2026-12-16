@@ -348,6 +348,23 @@ async function main() {
         `${wsBase}/ws/relay?mode=sim&boardId=${encodeURIComponent(s2.boardId)}`
       );
       assert.equal(simRejectedStatus, 403);
+
+      // Wrong 6-digit code plays "Board code not found" before connecting solo shift
+      const badLinkRes = await fetch(
+        `${baseUrl}/api/twilio/link-board?leaseId=CA_E2E_BAD_CODE`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            CallSid: "CA_E2E_BAD_CODE",
+            Digits: "000000"
+          }).toString()
+        }
+      );
+      assert.equal(badLinkRes.status, 200);
+      const badLinkXml = await badLinkRes.text();
+      assert.match(badLinkXml, /Board code not found/);
+      assert.match(badLinkXml, /<ConversationRelay/);
     } finally {
       board2.ws.close();
     }
