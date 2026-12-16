@@ -18,7 +18,12 @@ export function resetProviderCooldowns(): void {
 
 export function normalizeForSpeech(text: string): string {
   return text
+    .replace(/^\s*(?:caller|assistant|dispatcher)\s*:\s*/i, "")
+    .replace(/\[[^\]\n]{1,40}\]/g, " ")
+    .replace(/(?<!\*)\*[^*\n]{1,28}\*(?!\*)/g, " ")
+    .replace(/[*`_~]+/g, "")
     .replace(/\b(\d{3})-(\d{4})\b/g, "$1, $2")
+    .replace(/\s+([,.!?;:])/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -152,7 +157,11 @@ async function tryGroqStream(
     return false;
   } catch {
     clearTimeout(ttftTimer);
-    return false;
+    if (receivedFirstToken && !signal.aborted) {
+      onToken("", true);
+      return true;
+    }
+    return signal.aborted;
   }
 }
 
@@ -246,7 +255,11 @@ async function tryGeminiStream(
     return false;
   } catch {
     clearTimeout(ttftTimer);
-    return false;
+    if (receivedFirstToken && !signal.aborted) {
+      onToken("", true);
+      return true;
+    }
+    return signal.aborted;
   }
 }
 

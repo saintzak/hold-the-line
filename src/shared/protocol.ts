@@ -55,6 +55,8 @@ export interface UnitState {
   etaSeconds: number | null;
   dispatchedAtMs: number | null;
   arrivedAtMs: number | null;
+  releasedAtMs?: number | null;
+  releasedFromProgress?: number;
   x: number;
   y: number;
   stationX: number;
@@ -69,6 +71,10 @@ export interface TranscriptEntry {
   timestampMs: number;
   interrupted: boolean;
   interruptedAfterMs?: number;
+  interruptedAtMs?: number;
+  unspokenText?: string;
+  audioEndMs?: number;
+  audioEndEstimated?: boolean;
   dtmfDigit?: string;
   streaming?: boolean;
 }
@@ -86,6 +92,7 @@ export interface RubricItem {
   score: number;
   maxScore: number;
   passed: boolean;
+  timestampMs?: number | null;
   timestampLabel: string;
   evidence: string;
 }
@@ -112,6 +119,7 @@ export interface ScenarioSummary {
     id: string;
     label: string;
     utterance: string;
+    covers?: Array<FactKey | "dispatch">;
   }>;
 }
 
@@ -129,6 +137,7 @@ export interface SessionSnapshot {
   speakingUntilMs: number | null;
   pendingEndAtMs: number | null;
   elapsedMs: number;
+  serverNowMs?: number;
   panicLevel: number;
   controlTakenAtMs: number | null;
   interruptCount: number;

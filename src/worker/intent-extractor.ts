@@ -28,25 +28,55 @@ const CALM_REGEXES = [
 ];
 
 const GENERAL_HAZARD_REGEXES = [
-  /\b(what is burning|what's burning|anyone injured|anyone hurt|how old|what does he look like|what happened|describe)\b/i
+  /\b(what is burning|what's burning|what's on fire|anyone injured|anyone hurt|is anyone|how old|what does he look like|what happened|who or what is involved|describe)\b/i
 ];
 
 const DISMISSIVE_REGEXES = [
-  /\b(shut up|figure it out|not my problem|stop crying|whatever)\b/i
+  /\b(shut up|figure it out|not my problem|stop crying)\b|\bwhatever\b(?!\s+(?:you\s+do|happens|it\s+takes)\b)/i
 ];
 
+const WATER_ONTO_HAZARD_VETO =
+  /\bwater\b(?:(?!\b(?:and|then|but)\b)[^,;.!?]){0,28}\b(?:on|onto|over|into|at)\s+(?:the\s+|that\s+|this\s+|your\s+)?(?:it|pan|grease|oil|fire|flames?|stove|skillet|burner)\b|\bkeep\s+(?:pouring|throwing|splashing|dumping|using)\b[^,;.!?]{0,20}\bwater\b/i;
+
+const CLAUSE_SAFE_WATER_WITHOUT =
+  /\bwithout\s+(?:any\s+)?(?:(?:pouring|throwing|dumping|splashing|using|putting)\s+)?water\b[^,;.!?]{0,16}/gi;
+
+const CLAUSE_SAFE_WATER_GUARD =
+  /\b(?:keep|put|set|move)\b[^,;.!?]{0,18}\bwater\b(?:\s+(?:pitcher|pot|bowl|cup|glass))?\s+(?:aside|away(?:\s+from)?|off\b(?!\s+(?:the\s+)?(?:pan|grease|oil|fire|stove|skillet|burner))|back(?:\s+from)?|down(?!\s+(?:on|onto|over|into|at)\b))|\bkeep\b[^,;.!?]{0,16}\baway(?:\s+from)?\b[^,;.!?]{0,16}\bwater\b|\bwater\b\s+away\s+from\b/i;
+
+const DISPATCHER_STATEMENT_REGEX =
+  /^(?:i|we)(?:'ve|'re|'m|\s+(?:can|will|have|already|also|just))?\s+(?:know|see|have|found|dispatched|sent)\b/i;
+
+const QUESTION_CLAUSE_REGEX =
+  /^(?:(?:and|so|now|okay|ok|listen|wait|hold on)\s+)*(?:what|where|which|who|whose|whom|how|when|why)\b|^(?:anyone|anybody)\s+(?:hurt|injured|bleeding|trapped|inside|else)\b|\b(?:what|where|which|who|how)\s+(?:is|are|was|were|did|do|does|can|could|will|would|street|address|location|trail|trailhead|bridge|milepost|direction|jacket|pan|fire|lane|number)\b|(?:tell me|ask|confirm|verify|describe)\b[^,;.!?]{0,24}\b(?:what|where|which|who|how|whether)\b|^(?:are|is|were|was|do|does|did|can|could|would|will|have|has)\s+(?:you|there|anyone|anybody|someone|somebody|the|it|he|she|they)\b|(?:^|\b(?:please|just|now|and|then)\s+)(?:tell me|give me|confirm|verify|describe|let me know|repeat|spell)\b|\b(?:can|could|would|need(?:\s+you)?\s+to)\s+(?:you\s+)?(?:tell me|give me|confirm|verify|describe|repeat|spell)\b|(?:^|[\s,])(ở đâu|chỗ nào|đường nào|số nào|bao nhiêu|như thế nào|thế nào|ai)(?:$|[\s,.?!])/i;
+
 const CLAUSE_NEGATED_ACTION =
-  /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)|stop\s+trying\s+to\s+(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)|stop\s+(?:throwing|pouring|dumping|using|splashing|putting|getting out|stepping out|unbuckling|taking off|waving|checking|sprinting|running|leaving|walking away))\b/i;
+  /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go|keep)\s+){0,2}(?:throw|throwing|pour|pouring|dump|dumping|use|using|splash|splashing|put|putting|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)|stop\s+trying\s+to\s+(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)|stop\s+(?:throwing|pouring|dumping|using|splashing|putting|getting out|stepping out|unbuckling|taking off|waving|checking|sprinting|running|leaving|walking away))\b/i;
 
 function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((re) => re.test(text));
 }
 
-function splitClauses(text: string): string[] {
+interface ParsedClause {
+  raw: string;
+  clean: string;
+}
+
+function splitClausesWithMarks(text: string): ParsedClause[] {
   return text
-    .split(/[,;.!?]+/)
-    .map((c) => c.trim())
-    .filter(Boolean);
+    .replace(/\?/g, "?\n")
+    .split(/[,;.!\n\u2014\u2013]+/)
+    .map((raw) => ({
+      raw: raw.trim(),
+      clean: raw.replace(/\?+$/g, "").trim()
+    }))
+    .filter((item) => item.clean.length > 0);
+}
+
+function isQuestionClause(clause: ParsedClause): boolean {
+  if (clause.raw.endsWith("?")) return true;
+  if (DISPATCHER_STATEMENT_REGEX.test(clause.clean)) return false;
+  return QUESTION_CLAUSE_REGEX.test(clause.clean);
 }
 
 export function extractDispatcherIntent(
@@ -54,7 +84,7 @@ export function extractDispatcherIntent(
   scenario: ScenarioDefinition
 ): IntentAnalysis {
   const cleaned = utterance.trim();
-  const clauses = splitClauses(cleaned);
+  const clauses = splitClausesWithMarks(cleaned);
   const intents: DispatcherIntent[] = [];
 
   if (matchesAny(cleaned, DISMISSIVE_REGEXES)) {
@@ -65,14 +95,23 @@ export function extractDispatcherIntent(
   let safeClauseFound = false;
 
   for (const clause of clauses) {
-    const clauseNegated = CLAUSE_NEGATED_ACTION.test(clause);
+    const clauseNegated = CLAUSE_NEGATED_ACTION.test(clause.clean);
+    const clauseWithoutNegWater = clause.clean
+      .replace(CLAUSE_SAFE_WATER_WITHOUT, " ")
+      .trim();
+    const safeWaterGuard =
+      !WATER_ONTO_HAZARD_VETO.test(clause.clean) &&
+      CLAUSE_SAFE_WATER_GUARD.test(clause.clean);
     const clauseUnsafe =
-      matchesAny(clause, scenario.unsafeRegexes) && !clauseNegated;
+      clauseWithoutNegWater.length > 0 &&
+      matchesAny(clauseWithoutNegWater, scenario.unsafeRegexes) &&
+      !clauseNegated &&
+      !safeWaterGuard;
     if (clauseUnsafe) {
       unsafeClauseFound = true;
       continue;
     }
-    if (matchesAny(clause, scenario.safetyRegexes)) {
+    if (matchesAny(clause.clean, scenario.safetyRegexes)) {
       safeClauseFound = true;
     }
   }
@@ -83,15 +122,20 @@ export function extractDispatcherIntent(
     intents.push("SAFETY_DIRECTIVE");
   }
 
-  if (matchesAny(cleaned, LOCATION_REGEXES)) {
+  const questionClauses = clauses.filter(isQuestionClause);
+
+  if (questionClauses.some((clause) => matchesAny(clause.clean, LOCATION_REGEXES))) {
     intents.push("ASK_LOCATION");
   }
   if (matchesAny(cleaned, CALLBACK_REGEXES)) {
     intents.push("ASK_CALLBACK");
   }
   if (
-    matchesAny(cleaned, GENERAL_HAZARD_REGEXES) ||
-    matchesAny(cleaned, scenario.hazardRegexes)
+    questionClauses.some(
+      (clause) =>
+        matchesAny(clause.clean, GENERAL_HAZARD_REGEXES) ||
+        matchesAny(clause.clean, scenario.hazardRegexes)
+    )
   ) {
     intents.push("ASK_HAZARD");
   }

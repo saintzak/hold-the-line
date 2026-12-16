@@ -1,0 +1,144 @@
+{
+  "simulatorReady": true,
+  "pstnConfigured": true,
+  "webrtcConfigured": false,
+  "outboundEnabled": false,
+  "killSwitchActive": false,
+  "phoneNumberDisplay": "+1 (415) 555-0190",
+  "scenarios": [
+    {
+      "id": "grease-fire-oak",
+      "code": "Kitchen fire",
+      "title": "Apartment Kitchen Grease Fire",
+      "callerName": "Devon Kowalski",
+      "district": "North Oak Corridor",
+      "primaryUnitId": "E-14",
+      "secondaryUnitId": "M-07",
+      "sttHints": "418 Oak Street, Apartment 4B, Devon Kowalski, 555-0148, grease fire, lid, baking soda, burner, Engine 14, Medic 7",
+      "quickUtterances": [
+        {
+          "id": "oak-loc",
+          "label": "Ask address",
+          "utterance": "Devon, stop and listen—what is your exact street address and apartment?",
+          "covers": [
+            "location"
+          ]
+        },
+        {
+          "id": "oak-safe",
+          "label": "Stop water pour",
+          "utterance": "Do not pour water on grease! Turn the burner off, slide a metal lid over the pan, and step back.",
+          "covers": [
+            "safetyDirective"
+          ]
+        },
+        {
+          "id": "oak-cb",
+          "label": "Callback number",
+          "utterance": "Confirm your callback phone number in case we lose connection.",
+          "covers": [
+            "callback"
+          ]
+        },
+        {
+          "id": "oak-status",
+          "label": "Units en route",
+          "utterance": "I have Engine 14 rolling to 418 Oak Street right now. Stay low near the exit door with me.",
+          "covers": [
+            "dispatch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bridge-collision-harbor",
+      "code": "Disabled vehicle · bridge",
+      "title": "Harbor Bridge Blind-Lane Spinout",
+      "callerName": "Nadia Okafor",
+      "district": "Harbor Viaduct",
+      "primaryUnitId": "P-22",
+      "secondaryUnitId": "M-07",
+      "sttHints": "Northbound Harbor Bridge, Milepost 6, Nadia Okafor, 555-0192, silver sedan, fast lane, seatbelt, hazard lights, Patrol 22, Medic 7",
+      "quickUtterances": [
+        {
+          "id": "brg-loc",
+          "label": "Ask milepost",
+          "utterance": "Nadia, hold on—which bridge deck, direction, and milepost are you at?",
+          "covers": [
+            "location"
+          ]
+        },
+        {
+          "id": "brg-safe",
+          "label": "Stay buckled",
+          "utterance": "Keep your seatbelt buckled, stay inside the car, and turn your hazard flashers on right now!",
+          "covers": [
+            "safetyDirective"
+          ]
+        },
+        {
+          "id": "brg-cb",
+          "label": "Callback & injury",
+          "utterance": "Give me your callback phone number and confirm whether anyone is injured.",
+          "covers": [
+            "callback",
+            "hazard"
+          ]
+        },
+        {
+          "id": "brg-status",
+          "label": "Patrol rolling",
+          "utterance": "Patrol 22 is dispatched to block Northbound Milepost 6. Keep your head against the headrest.",
+          "covers": [
+            "dispatch"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lost-child-redwood",
+      "code": "Missing child · park",
+      "title": "Missing Child at Redwood Trailhead",
+      "callerName": "Arthur Pendelton",
+      "district": "East Redwood Basin",
+      "primaryUnitId": "P-22",
+      "secondaryUnitId": "E-14",
+      "sttHints": "Redwood Park, East Boathouse Trail, Arthur Pendelton, Leo, yellow rain jacket, 555-0163, Patrol 22, Engine 14",
+      "quickUtterances": [
+        {
+          "id": "red-loc",
+          "label": "Ask trailhead",
+          "utterance": "Arthur, listen—what exact park entrance and trailhead are you standing at?",
+          "covers": [
+            "location"
+          ]
+        },
+        {
+          "id": "red-safe",
+          "label": "Hold last-seen",
+          "utterance": "Do not wander off the trailhead! Stay right by the boathouse sign so officers can meet you immediately.",
+          "covers": [
+            "safetyDirective"
+          ]
+        },
+        {
+          "id": "red-desc",
+          "label": "Child & callback",
+          "utterance": "What is Leo wearing, which direction did he head, and what is your callback phone number?",
+          "covers": [
+            "hazard",
+            "callback"
+          ]
+        },
+        {
+          "id": "red-status",
+          "label": "Search units",
+          "utterance": "Patrol 22 and Rescue Engine 14 are closing on East Boathouse Trail now. Keep your phone line open.",
+          "covers": [
+            "dispatch"
+          ]
+        }
+      ]
+    }
+  ]
+}

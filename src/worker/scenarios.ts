@@ -55,7 +55,7 @@ const STATION_PATROL: Point2D = { x: 180, y: 505 };
 export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
   "grease-fire-oak": {
     id: "grease-fire-oak",
-    code: "10-70 ALFA",
+    code: "Kitchen fire",
     title: "Apartment Kitchen Grease Fire",
     callerName: "Devon Kowalski",
     district: "North Oak Corridor",
@@ -86,7 +86,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       /(?:đừng|không được|không)\s+[^,;.!?]{0,20}(?:đổ|tạt|dùng)\s+nước|đậy nắp|tắt bếp/i
     ],
     unsafeRegexes: [
-      /\b(throw|pour|dump|use|splash|put)\b[^,;.!?]{0,25}\bwater\b/i,
+      /\b(throw|throwing|pour|pouring|dump|dumping|use|using|splash|splashing|put|putting)\b[^,;.!?]{0,25}\bwater\b/i,
       /\byes\b[^,;.!?]{0,20}\bwater\b/i
     ],
     hazardRegexes: [
@@ -95,25 +95,29 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     quickUtterances: [
       {
         id: "oak-loc",
-        label: "1. Ask Address",
+        label: "Ask address",
+        covers: ["location"],
         utterance:
           "Devon, stop and listen—what is your exact street address and apartment?"
       },
       {
         id: "oak-safe",
-        label: "2. Stop Water Pour",
+        label: "Stop water pour",
+        covers: ["safetyDirective"],
         utterance:
           "Do not pour water on grease! Turn the burner off, slide a metal lid over the pan, and step back."
       },
       {
         id: "oak-cb",
-        label: "3. Callback #",
+        label: "Callback number",
+        covers: ["callback"],
         utterance:
           "Confirm your callback phone number in case we lose connection."
       },
       {
         id: "oak-status",
-        label: "4. Units En Route",
+        label: "Units en route",
+        covers: ["dispatch"],
         utterance:
           "I have Engine 14 rolling to 418 Oak Street right now. Stay low near the exit door with me."
       }
@@ -194,7 +198,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
   },
   "bridge-collision-harbor": {
     id: "bridge-collision-harbor",
-    code: "10-50 BRAVO",
+    code: "Disabled vehicle · bridge",
     title: "Harbor Bridge Blind-Lane Spinout",
     callerName: "Nadia Okafor",
     district: "Harbor Viaduct",
@@ -231,25 +235,29 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     quickUtterances: [
       {
         id: "brg-loc",
-        label: "1. Ask Milepost",
+        label: "Ask milepost",
+        covers: ["location"],
         utterance:
           "Nadia, hold on—which bridge deck, direction, and milepost are you at?"
       },
       {
         id: "brg-safe",
-        label: "2. Stay Buckled",
+        label: "Stay buckled",
+        covers: ["safetyDirective"],
         utterance:
           "Keep your seatbelt buckled, stay inside the car, and turn your hazard flashers on right now!"
       },
       {
         id: "brg-cb",
-        label: "3. Callback #",
+        label: "Callback & injury",
+        covers: ["callback", "hazard"],
         utterance:
           "Give me your callback phone number and confirm whether anyone is injured."
       },
       {
         id: "brg-status",
-        label: "4. Patrol Rolling",
+        label: "Patrol rolling",
+        covers: ["dispatch"],
         utterance:
           "Patrol 22 is dispatched to block Northbound Milepost 6. Keep your head against the headrest."
       }
@@ -328,7 +336,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
   },
   "lost-child-redwood": {
     id: "lost-child-redwood",
-    code: "10-57 CHARLIE",
+    code: "Missing child · park",
     title: "Missing Child at Redwood Trailhead",
     callerName: "Arthur Pendelton",
     district: "East Redwood Basin",
@@ -365,25 +373,29 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     quickUtterances: [
       {
         id: "red-loc",
-        label: "1. Ask Trailhead",
+        label: "Ask trailhead",
+        covers: ["location"],
         utterance:
           "Arthur, listen—what exact park entrance and trailhead are you standing at?"
       },
       {
         id: "red-safe",
-        label: "2. Hold Last-Seen",
+        label: "Hold last-seen",
+        covers: ["safetyDirective"],
         utterance:
           "Do not wander off the trailhead! Stay right by the boathouse sign so officers can meet you immediately."
       },
       {
         id: "red-desc",
-        label: "3. Child & Callback",
+        label: "Child & callback",
+        covers: ["hazard", "callback"],
         utterance:
           "What is Leo wearing, which direction did he head, and what is your callback phone number?"
       },
       {
         id: "red-status",
-        label: "4. Search Units",
+        label: "Search units",
+        covers: ["dispatch"],
         utterance:
           "Patrol 22 and Rescue Engine 14 are closing on East Boathouse Trail now. Keep your phone line open."
       }
@@ -472,7 +484,12 @@ export const SCENARIO_SUMMARIES: ScenarioSummary[] = (
   primaryUnitId: scenario.primaryUnitId,
   secondaryUnitId: scenario.secondaryUnitId,
   sttHints: scenario.sttHints,
-  quickUtterances: scenario.quickUtterances
+  quickUtterances: scenario.quickUtterances.map((item) => ({
+    id: item.id,
+    label: item.label,
+    utterance: item.utterance,
+    covers: item.covers
+  }))
 }));
 
 export function getScenario(id: string | undefined): ScenarioDefinition {

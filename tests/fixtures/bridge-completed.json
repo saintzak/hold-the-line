@@ -1,0 +1,309 @@
+{
+  "boardId": "board-fixture-0011",
+  "linkCode": "330697",
+  "scenarioId": "bridge-collision-harbor",
+  "scenarioCode": "Disabled vehicle · bridge",
+  "scenarioTitle": "Harbor Bridge Blind-Lane Spinout",
+  "callerName": "Nadia Okafor",
+  "status": "COMPLETED",
+  "mode": "sim",
+  "startedAtMs": 1700000000000,
+  "lastActivityAtMs": 1700000012000,
+  "speakingUntilMs": 1700000029320,
+  "pendingEndAtMs": 1700000044060,
+  "elapsedMs": 30000,
+  "serverNowMs": 1700000030000,
+  "panicLevel": 14,
+  "controlTakenAtMs": 3100,
+  "interruptCount": 1,
+  "silencePromptsSent": 1,
+  "llmTurnCount": 2,
+  "lastTurnInterruptedWithoutPrompt": false,
+  "facts": {
+    "location": {
+      "unlocked": true,
+      "label": "Exact Location",
+      "value": "Northbound Harbor Bridge, Milepost 6",
+      "unlockedAtMs": 4500,
+      "evidenceQuote": "What bridge deck and milepost are you at? Stay buckled inside!"
+    },
+    "callback": {
+      "unlocked": true,
+      "label": "Callback Number",
+      "value": "555-0192",
+      "unlockedAtMs": 9500,
+      "evidenceQuote": "Give me your callback phone number and tell me if anyone is injured."
+    },
+    "hazard": {
+      "unlocked": true,
+      "label": "Hazard & Description",
+      "value": "Disabled silver sedan sideways in lane 1 with fog traffic",
+      "unlockedAtMs": 9500,
+      "evidenceQuote": "Give me your callback phone number and tell me if anyone is injured."
+    },
+    "safetyDirective": {
+      "unlocked": true,
+      "label": "Life-Safety Directive",
+      "value": "Stay belted inside vehicle with hazards on; do not step into traffic",
+      "unlockedAtMs": 4500,
+      "evidenceQuote": "What bridge deck and milepost are you at? Stay buckled inside!"
+    }
+  },
+  "units": [
+    {
+      "id": "E-14",
+      "label": "Engine E-14 (Fire)",
+      "kind": "FIRE",
+      "dtmfDigit": "1",
+      "status": "STATION",
+      "progress": 0,
+      "etaSeconds": null,
+      "dispatchedAtMs": null,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 140,
+      "y": 125,
+      "stationX": 140,
+      "stationY": 125,
+      "route": [
+        {
+          "x": 140,
+          "y": 125
+        },
+        {
+          "x": 230,
+          "y": 240
+        },
+        {
+          "x": 350,
+          "y": 350
+        },
+        {
+          "x": 485,
+          "y": 350
+        }
+      ]
+    },
+    {
+      "id": "M-07",
+      "label": "Medic M-07 (EMS)",
+      "kind": "EMS",
+      "dtmfDigit": "2",
+      "status": "STATION",
+      "progress": 0,
+      "etaSeconds": null,
+      "dispatchedAtMs": null,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 845,
+      "y": 140,
+      "stationX": 845,
+      "stationY": 140,
+      "route": [
+        {
+          "x": 845,
+          "y": 140
+        },
+        {
+          "x": 710,
+          "y": 265
+        },
+        {
+          "x": 590,
+          "y": 350
+        },
+        {
+          "x": 485,
+          "y": 350
+        }
+      ]
+    },
+    {
+      "id": "P-22",
+      "label": "Patrol P-22 (Police)",
+      "kind": "PATROL",
+      "dtmfDigit": "3",
+      "status": "ON_SCENE",
+      "progress": 1,
+      "etaSeconds": 0,
+      "dispatchedAtMs": 12000,
+      "arrivedAtMs": 30000,
+      "releasedAtMs": 12000,
+      "releasedFromProgress": 0,
+      "x": 485,
+      "y": 350,
+      "stationX": 180,
+      "stationY": 505,
+      "route": [
+        {
+          "x": 180,
+          "y": 505
+        },
+        {
+          "x": 300,
+          "y": 455
+        },
+        {
+          "x": 410,
+          "y": 350
+        },
+        {
+          "x": 485,
+          "y": 350
+        }
+      ]
+    }
+  ],
+  "dtmfLog": [
+    {
+      "digit": "3",
+      "unitLabel": "P-22",
+      "timestampMs": 12000,
+      "note": "P-22 rolling to Northbound Harbor Bridge, Milepost 6"
+    }
+  ],
+  "transcript": [
+    {
+      "id": "caller-1",
+      "speaker": "caller",
+      "text": "Hi I just hydroplaned into the center concrete divider on the bridge—",
+      "timestampMs": 0,
+      "interrupted": true,
+      "streaming": false,
+      "audioEndMs": 3100,
+      "audioEndEstimated": false,
+      "interruptedAfterMs": 3100,
+      "interruptedAtMs": 3100,
+      "unspokenText": "and my engine died in the fast lane and trucks are flying past in the fog I am taking my seatbelt off to check the bumper and wave them down—"
+    },
+    {
+      "id": "disp-2",
+      "speaker": "dispatcher",
+      "text": "What bridge deck and milepost are you at? Stay buckled inside!",
+      "timestampMs": 4500,
+      "interrupted": false
+    },
+    {
+      "id": "caller-3",
+      "speaker": "caller",
+      "text": "Northbound Harbor Bridge, Milepost 6—Clicking my seatbelt back in—hazards are flashing! Staying inside with both hands off the door handle.",
+      "timestampMs": 4500,
+      "interrupted": false,
+      "streaming": false,
+      "audioEndMs": 12100,
+      "audioEndEstimated": true
+    },
+    {
+      "id": "disp-4",
+      "speaker": "dispatcher",
+      "text": "Give me your callback phone number and tell me if anyone is injured.",
+      "timestampMs": 9500,
+      "interrupted": false
+    },
+    {
+      "id": "caller-5",
+      "speaker": "caller",
+      "text": "It is 555-0192—please tell me someone is coming to block these lanes!",
+      "timestampMs": 9500,
+      "interrupted": false,
+      "streaming": false,
+      "audioEndMs": 14060,
+      "audioEndEstimated": true
+    },
+    {
+      "id": "sys-6",
+      "speaker": "system",
+      "text": "[DTMF 3] P-22 rolling to Northbound Harbor Bridge, Milepost 6",
+      "timestampMs": 12000,
+      "interrupted": false,
+      "dtmfDigit": "3"
+    },
+    {
+      "id": "caller-7",
+      "speaker": "caller",
+      "text": "Hello?! An eighteen-wheeler just swerved right past my mirror—are you still on the phone?!",
+      "timestampMs": 24000,
+      "audioEndMs": 29320,
+      "audioEndEstimated": true,
+      "interrupted": false
+    },
+    {
+      "id": "caller-8",
+      "speaker": "caller",
+      "text": "Wait—flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
+      "timestampMs": 30000,
+      "audioEndMs": 39500,
+      "audioEndEstimated": true,
+      "interrupted": false
+    }
+  ],
+  "debrief": {
+    "totalScore": 100,
+    "grade": "S",
+    "summary": "Decisive call control in 00:30. All life-safety checks and primary P-22 dispatch completed cleanly.",
+    "durationMs": 30000,
+    "completionReason": "UNITS_ON_SCENE",
+    "items": [
+      {
+        "id": "call-control",
+        "label": "Call Control & Barge-In",
+        "score": 20,
+        "maxScore": 20,
+        "passed": true,
+        "timestampMs": 3100,
+        "timestampLabel": "00:03",
+        "evidence": "Interrupted caller at 00:03: \"Hi I just hydroplaned into the center concrete divider on the bridge—\""
+      },
+      {
+        "id": "location-lock",
+        "label": "Location Lock",
+        "score": 20,
+        "maxScore": 20,
+        "passed": true,
+        "timestampMs": 4500,
+        "timestampLabel": "00:04",
+        "evidence": "Locked Northbound Harbor Bridge, Milepost 6 via \"What bridge deck and milepost are you at? Stay buckled inside!\""
+      },
+      {
+        "id": "safety-directive",
+        "label": "Life-Safety Directive",
+        "score": 20,
+        "maxScore": 20,
+        "passed": true,
+        "timestampMs": 4500,
+        "timestampLabel": "00:04",
+        "evidence": "Directive issued: \"What bridge deck and milepost are you at? Stay buckled inside!\""
+      },
+      {
+        "id": "tactical-dtmf",
+        "label": "Tactical DTMF Dispatch",
+        "score": 20,
+        "maxScore": 20,
+        "passed": true,
+        "timestampMs": 12000,
+        "timestampLabel": "00:12",
+        "evidence": "P-22 dispatched via DTMF to Northbound Harbor Bridge, Milepost 6"
+      },
+      {
+        "id": "callback-hazard",
+        "label": "Callback & Hazard Audit",
+        "score": 20,
+        "maxScore": 20,
+        "passed": true,
+        "timestampMs": 9500,
+        "timestampLabel": "00:09",
+        "evidence": "Callback 555-0192 verified via \"Give me your callback phone number and tell me if anyone is injured.\""
+      }
+    ]
+  },
+  "activeCallerTurnId": null,
+  "incidentLabel": "Harbor Bridge · MP 6 NB",
+  "locationHint": "Harbor Viaduct · Fast-lane visibility drop",
+  "incidentPoint": {
+    "x": 485,
+    "y": 350
+  },
+  "completionReason": "UNITS_ON_SCENE"
+}

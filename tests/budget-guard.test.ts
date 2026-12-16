@@ -3,15 +3,20 @@ import {
   MAX_CALLS_PER_CALLER_WINDOW,
   MAX_CONCURRENT_LIVE_CALLS,
   MAX_DAILY_LIVE_SECONDS,
+  checkRateLimit,
+  consumeAuthAttempt,
   evaluateAndAcquireLiveCall,
   getUtcDayKey,
+  isRateLimited,
   registerBoardLinkSafe,
+  refundAuthAttempt,
   releaseLiveCallLease,
   resolveAndRefreshBoardLink,
   type ActiveCallLease,
   type BudgetStore,
   type LinkCodeRecord,
-  type QuotaRow
+  type QuotaRow,
+  type RateLimitRow
 } from "../src/worker/budget-logic";
 
 class InMemoryBudgetStore implements BudgetStore {
@@ -19,6 +24,7 @@ class InMemoryBudgetStore implements BudgetStore {
   private readonly dailySeconds = new Map<string, number>();
   private readonly callerQuotas = new Map<string, QuotaRow>();
   private readonly destQuotas = new Map<string, QuotaRow>();
+  private readonly rateLimits = new Map<string, RateLimitRow>();
   private readonly linkCodes = new Map<string, LinkCodeRecord>();
 
   pruneExpired(nowMs: number): void {
@@ -83,6 +89,14 @@ class InMemoryBudgetStore implements BudgetStore {
 
   upsertDestQuota(destHash: string, row: QuotaRow): void {
     this.destQuotas.set(destHash, row);
+  }
+
+  getRateLimit(bucketKey: string): RateLimitRow | null {
+    return this.rateLimits.get(bucketKey) ?? null;
+  }
+
+  upsertRateLimit(bucketKey: string, row: RateLimitRow): void {
+    this.rateLimits.set(bucketKey, row);
   }
 
   getBoardLink(linkCode: string, nowMs: number): LinkCodeRecord | null {
@@ -228,5 +242,70 @@ describe("Budget guard leases, concurrency, daily cap & board link collision", (
 
     const resolved = resolveAndRefreshBoardLink(store, "482910", t0 + 2000);
     expect(resolved?.boardId).toBe("board-alpha");
+  });
+
+  it("enforces sliding window rate limits and resets after expiry", () => {
+    const store = new InMemoryBudgetStore();
+    const t0 = 1_700_000_000_000;
+    const windowMs = 15 * 60 * 1000;
+
+    expect(isRateLimited(store, "auth-fail:ip1", 3, windowMs, t0)).toBe(false);
+    expect(checkRateLimit(store, "auth-fail:ip1", 3, windowMs, t0).allowed).toBe(true);
+    expect(checkRateLimit(store, "auth-fail:ip1", 3, windowMs, t0 + 1000).allowed).toBe(true);
+    expect(checkRateLimit(store, "auth-fail:ip1", 3, windowMs, t0 + 2000)).toMatchObject({
+      allowed: true,
+      remaining: 0
+    });
+    expect(isRateLimited(store, "auth-fail:ip1", 3, windowMs, t0 + 3000)).toBe(true);
+    expect(checkRateLimit(store, "auth-fail:ip1", 3, windowMs, t0 + 3000).allowed).toBe(
+      false
+    );
+
+    // Different bucket unaffected
+    expect(checkRateLimit(store, "auth-fail:ip2", 3, windowMs, t0 + 3000).allowed).toBe(
+      true
+    );
+
+    // Resets once window expires
+    expect(
+      isRateLimited(store, "auth-fail:ip1", 3, windowMs, t0 + windowMs + 1)
+    ).toBe(false);
+    expect(
+      checkRateLimit(store, "auth-fail:ip1", 3, windowMs, t0 + windowMs + 1).allowed
+    ).toBe(true);
+  });
+
+  it("atomically caps per-IP (10) and global (200) auth attempts and refunds valid auth", async () => {
+    const store = new InMemoryBudgetStore();
+    const t0 = 1_700_000_000_000;
+
+    // 15 sequential valid auth calls (consume + refund) must stay allowed
+    for (let i = 0; i < 15; i++) {
+      const permit = consumeAuthAttempt(store, "auth-attempt:ip-valid", t0 + i);
+      expect(permit.allowed).toBe(true);
+      refundAuthAttempt(store, "auth-attempt:ip-valid", t0 + i);
+    }
+
+    const parallelResults = await Promise.all(
+      Array.from({ length: 50 }, () =>
+        Promise.resolve(consumeAuthAttempt(store, "auth-attempt:ip-race", t0))
+      )
+    );
+    const allowedCount = parallelResults.filter((r) => r.allowed).length;
+    expect(allowedCount).toBe(10);
+
+    // Exhaust global bucket (200 total: 10 from ip-race + 19 distinct IPs * 10 = 200)
+    for (let ip = 1; ip <= 19; ip++) {
+      for (let hit = 0; hit < 10; hit++) {
+        expect(
+          consumeAuthAttempt(store, `auth-attempt:ip-dist-${ip}`, t0 + hit).allowed
+        ).toBe(true);
+      }
+    }
+
+    // 200 global attempts consumed -> fresh IP must now be locked out globally
+    expect(consumeAuthAttempt(store, "auth-attempt:ip-fresh", t0 + 100).allowed).toBe(
+      false
+    );
   });
 });

@@ -75,15 +75,33 @@ function resolvePublicOrigin(request: Request): {
   wsOrigin: string;
 } {
   const url = new URL(request.url);
+  const forwardedProto = request.headers
+    .get("X-Forwarded-Proto")
+    ?.split(",")[0]
+    ?.trim()
+    .toLowerCase();
+  const fallbackProto =
+    url.protocol.replace(":", "").toLowerCase() === "http" ? "http" : "https";
   const proto =
-    request.headers.get("X-Forwarded-Proto") ||
-    url.protocol.replace(":", "") ||
-    "https";
-  const host = request.headers.get("Host") || url.host;
+    forwardedProto === "http" || forwardedProto === "https"
+      ? forwardedProto
+      : fallbackProto;
+  const host = url.host;
   const httpOrigin = `${proto}://${host}`;
   const wsProto = proto === "https" ? "wss" : "ws";
   const wsOrigin = `${wsProto}://${host}`;
   return { httpOrigin, wsOrigin };
+}
+
+async function resolveClientIpHash(
+  request: Request,
+  env: AppEnv
+): Promise<string> {
+  const rawIp =
+    request.headers.get("CF-Connecting-IP")?.trim() ||
+    request.headers.get("X-Forwarded-For")?.split(",")[0]?.trim() ||
+    "local";
+  return hashCallerId(rawIp, resolveHmacKey(env) || "local-rate-limit-key");
 }
 
 function getBudgetGuardStub(env: AppEnv): DurableObjectStub<BudgetGuardDO> {
@@ -102,23 +120,29 @@ function resolveHmacKey(env: AppEnv): string | null {
   return null;
 }
 
+const MIN_JUDGE_ACCESS_CODE_LENGTH = 16;
+
+function resolveJudgeAccessCode(env: AppEnv): string | null {
+  const code = env.JUDGE_ACCESS_CODE?.trim() ?? "";
+  return code.length >= MIN_JUDGE_ACCESS_CODE_LENGTH ? code : null;
+}
+
 function buildConfigStatus(env: AppEnv): ConfigStatusResponse {
   const pstnConfigured = Boolean(
     env.TWILIO_ACCOUNT_SID?.trim() &&
       env.TWILIO_AUTH_TOKEN?.trim() &&
       env.TWILIO_PHONE_NUMBER?.trim()
   );
+  const judgeCodeConfigured = Boolean(resolveJudgeAccessCode(env));
   const webrtcConfigured = Boolean(
     pstnConfigured &&
       env.TWILIO_API_KEY_SID?.trim() &&
       env.TWILIO_API_KEY_SECRET?.trim() &&
       env.TWILIO_TWIML_APP_SID?.trim() &&
-      env.JUDGE_ACCESS_CODE?.trim()
+      judgeCodeConfigured
   );
   const outboundEnabled =
-    env.OUTBOUND_ENABLED === "true" &&
-    pstnConfigured &&
-    Boolean(env.JUDGE_ACCESS_CODE?.trim());
+    env.OUTBOUND_ENABLED === "true" && pstnConfigured && judgeCodeConfigured;
 
   return {
     simulatorReady: true,
@@ -183,6 +207,20 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/api/session") {
+      const guard = getBudgetGuardStub(env);
+      const ipHash = await resolveClientIpHash(request, env);
+      const sessionLimit = await guard.checkRateLimit(
+        `session-create:${ipHash}`,
+        30,
+        10 * 60 * 1000
+      );
+      if (!sessionLimit.allowed) {
+        return Response.json(
+          { error: "Session creation rate limit exceeded; please retry shortly." },
+          { status: 429 }
+        );
+      }
+
       const body = (await request.json().catch(() => ({}))) as {
         scenarioId?: ScenarioId;
         mode?: SessionMode;
@@ -191,7 +229,6 @@ export default {
       const scenarioId = getScenario(body.scenarioId).id;
       const mode: SessionMode = body.mode ?? "sim";
 
-      const guard = getBudgetGuardStub(env);
       let linkCode = generateNumericLinkCode();
       let linkRegistered = false;
       for (let attempt = 0; attempt < 5; attempt++) {
@@ -275,20 +312,33 @@ export default {
         channel === "outbound"
           ? undefined
           : await hashCallerId(fromNumber, hmacKey);
+
+      const outboundLeaseId = isOutboundApi
+        ? url.searchParams.get("outboundLeaseId")?.trim()
+        : undefined;
+      const reusedOutboundLease =
+        outboundLeaseId && (await guard.hasActiveLease(outboundLeaseId))
+          ? outboundLeaseId
+          : null;
+
       const leaseId =
-        formParams.CallSid || `lease-${generateBoardId().slice(0, 12)}`;
+        reusedOutboundLease ||
+        formParams.CallSid ||
+        `lease-${generateBoardId().slice(0, 12)}`;
 
-      const permit = await guard.checkAndAcquireLiveCall({
-        leaseId,
-        channel,
-        callerHash
-      });
+      if (!reusedOutboundLease) {
+        const permit = await guard.checkAndAcquireLiveCall({
+          leaseId,
+          channel,
+          callerHash
+        });
 
-      if (!permit.allowed) {
-        return buildDegradedTwiml(
-          permit.reason ||
-            "Simulation line unavailable. Please watch the public demo video or practice in your browser."
-        );
+        if (!permit.allowed) {
+          return buildDegradedTwiml(
+            permit.reason ||
+              "Simulation line unavailable. Please watch the public demo video or practice in your browser."
+          );
+        }
       }
 
       const explicitBoard = url.searchParams.get("boardId") || formParams.boardId;
@@ -480,11 +530,22 @@ export default {
     }
 
     if (request.method === "POST" && url.pathname === "/api/twilio/token") {
-      const expectedCode = env.JUDGE_ACCESS_CODE?.trim();
+      const expectedCode = resolveJudgeAccessCode(env);
       if (!expectedCode) {
         return Response.json(
           { error: "Judge access code is not configured on this deployment." },
           { status: 503 }
+        );
+      }
+
+      const guard = getBudgetGuardStub(env);
+      const ipHash = await resolveClientIpHash(request, env);
+      const authBucket = `auth-attempt:${ipHash}`;
+      const authPermit = await guard.consumeAuthAttempt(authBucket);
+      if (!authPermit.allowed) {
+        return Response.json(
+          { error: "Too many access code attempts; please retry later." },
+          { status: 429 }
         );
       }
 
@@ -499,6 +560,7 @@ export default {
           { status: 401 }
         );
       }
+      await guard.refundAuthAttempt(authBucket);
 
       const accountSid = env.TWILIO_ACCOUNT_SID?.trim();
       const apiKeySid = env.TWILIO_API_KEY_SID?.trim();
@@ -515,7 +577,6 @@ export default {
         );
       }
 
-      const guard = getBudgetGuardStub(env);
       const permit = await guard.canMintWebRtcToken();
       if (!permit.allowed) {
         return Response.json({ error: permit.reason }, { status: 429 });
@@ -551,11 +612,22 @@ export default {
         );
       }
 
-      const expectedCode = env.JUDGE_ACCESS_CODE?.trim();
+      const expectedCode = resolveJudgeAccessCode(env);
       if (!expectedCode) {
         return Response.json(
           { error: "Judge access code is not configured on this deployment." },
           { status: 503 }
+        );
+      }
+
+      const guard = getBudgetGuardStub(env);
+      const ipHash = await resolveClientIpHash(request, env);
+      const outboundAuthBucket = `auth-attempt:${ipHash}`;
+      const authPermit = await guard.consumeAuthAttempt(outboundAuthBucket);
+      if (!authPermit.allowed) {
+        return Response.json(
+          { error: "Too many access code attempts; please retry later." },
+          { status: 429 }
         );
       }
 
@@ -572,6 +644,7 @@ export default {
           { status: 401 }
         );
       }
+      await guard.refundAuthAttempt(outboundAuthBucket);
 
       const phone = body.phoneNumber?.trim() || "";
       if (!isAllowedNorthAmericanNumber(phone)) {
@@ -603,7 +676,6 @@ export default {
         : generateBoardId();
       const leaseId = `outbound-${boardId.slice(0, 12)}-${Date.now()}`;
       const destHash = await hashCallerId(phone, hmacKey);
-      const guard = getBudgetGuardStub(env);
       const permit = await guard.checkAndAcquireLiveCall({
         leaseId,
         channel: "outbound",
@@ -617,7 +689,9 @@ export default {
       const { httpOrigin } = resolvePublicOrigin(request);
       const voiceWebhookUrl = `${httpOrigin}/api/twilio/voice?mode=outbound&boardId=${encodeURIComponent(
         boardId
-      )}&scenarioId=${encodeURIComponent(scenario.id)}`;
+      )}&scenarioId=${encodeURIComponent(
+        scenario.id
+      )}&outboundLeaseId=${encodeURIComponent(leaseId)}`;
 
       const form = new URLSearchParams({
         To: phone,

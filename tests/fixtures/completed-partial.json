@@ -1,0 +1,300 @@
+{
+  "boardId": "board-fixture-0008",
+  "linkCode": "330697",
+  "scenarioId": "grease-fire-oak",
+  "scenarioCode": "Kitchen fire",
+  "scenarioTitle": "Apartment Kitchen Grease Fire",
+  "callerName": "Devon Kowalski",
+  "status": "COMPLETED",
+  "mode": "sim",
+  "startedAtMs": 1700000000000,
+  "lastActivityAtMs": 1700000015000,
+  "speakingUntilMs": 1700000033080,
+  "pendingEndAtMs": 1700000047820,
+  "elapsedMs": 33000,
+  "serverNowMs": 1700000033000,
+  "panicLevel": 14,
+  "controlTakenAtMs": 11000,
+  "interruptCount": 1,
+  "silencePromptsSent": 1,
+  "llmTurnCount": 1,
+  "lastTurnInterruptedWithoutPrompt": false,
+  "facts": {
+    "location": {
+      "unlocked": true,
+      "label": "Exact Location",
+      "value": "418 Oak Street, Apartment 4B",
+      "unlockedAtMs": 13000,
+      "evidenceQuote": "What is your exact address?"
+    },
+    "callback": {
+      "unlocked": false,
+      "label": "Callback Number",
+      "value": null,
+      "unlockedAtMs": null,
+      "evidenceQuote": null
+    },
+    "hazard": {
+      "unlocked": false,
+      "label": "Hazard & Description",
+      "value": null,
+      "unlockedAtMs": null,
+      "evidenceQuote": null
+    },
+    "safetyDirective": {
+      "unlocked": false,
+      "label": "Life-Safety Directive",
+      "value": null,
+      "unlockedAtMs": null,
+      "evidenceQuote": null
+    }
+  },
+  "units": [
+    {
+      "id": "E-14",
+      "label": "Engine E-14 (Fire)",
+      "kind": "FIRE",
+      "dtmfDigit": "1",
+      "status": "ON_SCENE",
+      "progress": 1,
+      "etaSeconds": 0,
+      "dispatchedAtMs": 15000,
+      "arrivedAtMs": 33000,
+      "releasedAtMs": 15000,
+      "releasedFromProgress": 0,
+      "x": 610,
+      "y": 245,
+      "stationX": 140,
+      "stationY": 125,
+      "route": [
+        {
+          "x": 140,
+          "y": 125
+        },
+        {
+          "x": 260,
+          "y": 125
+        },
+        {
+          "x": 430,
+          "y": 185
+        },
+        {
+          "x": 610,
+          "y": 185
+        },
+        {
+          "x": 610,
+          "y": 245
+        }
+      ]
+    },
+    {
+      "id": "M-07",
+      "label": "Medic M-07 (EMS)",
+      "kind": "EMS",
+      "dtmfDigit": "2",
+      "status": "STATION",
+      "progress": 0,
+      "etaSeconds": null,
+      "dispatchedAtMs": null,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 845,
+      "y": 140,
+      "stationX": 845,
+      "stationY": 140,
+      "route": [
+        {
+          "x": 845,
+          "y": 140
+        },
+        {
+          "x": 750,
+          "y": 140
+        },
+        {
+          "x": 690,
+          "y": 245
+        },
+        {
+          "x": 610,
+          "y": 245
+        }
+      ]
+    },
+    {
+      "id": "P-22",
+      "label": "Patrol P-22 (Police)",
+      "kind": "PATROL",
+      "dtmfDigit": "3",
+      "status": "STATION",
+      "progress": 0,
+      "etaSeconds": null,
+      "dispatchedAtMs": null,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 180,
+      "y": 505,
+      "stationX": 180,
+      "stationY": 505,
+      "route": [
+        {
+          "x": 180,
+          "y": 505
+        },
+        {
+          "x": 350,
+          "y": 505
+        },
+        {
+          "x": 480,
+          "y": 360
+        },
+        {
+          "x": 610,
+          "y": 310
+        },
+        {
+          "x": 610,
+          "y": 245
+        }
+      ]
+    }
+  ],
+  "dtmfLog": [
+    {
+      "digit": "1",
+      "unitLabel": "E-14",
+      "timestampMs": 15000,
+      "note": "E-14 rolling to 418 Oak Street, Apartment 4B"
+    }
+  ],
+  "transcript": [
+    {
+      "id": "caller-1",
+      "speaker": "caller",
+      "text": "Oh god please help me the whole stove just went up in flames and the oil popped everywhere—",
+      "timestampMs": 0,
+      "interrupted": true,
+      "streaming": false,
+      "audioEndMs": 11000,
+      "audioEndEstimated": false,
+      "interruptedAfterMs": 11000,
+      "interruptedAtMs": 11000,
+      "unspokenText": "and my smoke alarm is screaming and I filled a pitcher of water in the sink should I throw it on the pan right now before it hits the curtains?!"
+    },
+    {
+      "id": "disp-2",
+      "speaker": "dispatcher",
+      "text": "What is your exact address?",
+      "timestampMs": 13000,
+      "interrupted": false
+    },
+    {
+      "id": "caller-3",
+      "speaker": "caller",
+      "text": "418 Oak Street, Apartment 4B, third floor right off the stairwell—please hurry!",
+      "timestampMs": 13000,
+      "interrupted": false,
+      "streaming": false,
+      "audioEndMs": 17560,
+      "audioEndEstimated": true
+    },
+    {
+      "id": "sys-4",
+      "speaker": "system",
+      "text": "[DTMF 1] E-14 rolling to 418 Oak Street, Apartment 4B",
+      "timestampMs": 15000,
+      "interrupted": false,
+      "dtmfDigit": "1"
+    },
+    {
+      "id": "caller-5",
+      "speaker": "caller",
+      "text": "Hello?! Are you still there? The oil is popping higher—do I throw the water or not?!",
+      "timestampMs": 27000,
+      "audioEndMs": 33080,
+      "audioEndEstimated": true,
+      "interrupted": false
+    },
+    {
+      "id": "caller-6",
+      "speaker": "caller",
+      "text": "Wait—I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
+      "timestampMs": 33000,
+      "audioEndMs": 43260,
+      "audioEndEstimated": true,
+      "interrupted": false
+    }
+  ],
+  "debrief": {
+    "totalScore": 54,
+    "grade": "C",
+    "summary": "Incomplete dispatch protocol (54/100). Cut into panic earlier, lock address before routing, and confirm callback number.",
+    "durationMs": 33000,
+    "completionReason": "UNITS_ON_SCENE",
+    "items": [
+      {
+        "id": "call-control",
+        "label": "Call Control & Barge-In",
+        "score": 14,
+        "maxScore": 20,
+        "passed": true,
+        "timestampMs": 11000,
+        "timestampLabel": "00:11",
+        "evidence": "Interrupted caller at 00:11: \"Oh god please help me the whole stove just went up in flames and the oil popped everywhere—\""
+      },
+      {
+        "id": "location-lock",
+        "label": "Location Lock",
+        "score": 20,
+        "maxScore": 20,
+        "passed": true,
+        "timestampMs": 13000,
+        "timestampLabel": "00:13",
+        "evidence": "Locked 418 Oak Street, Apartment 4B via \"What is your exact address?\""
+      },
+      {
+        "id": "safety-directive",
+        "label": "Life-Safety Directive",
+        "score": 0,
+        "maxScore": 20,
+        "passed": false,
+        "timestampMs": null,
+        "timestampLabel": "--:--",
+        "evidence": "Missing life-safety instruction (Stop water pour; smother pan with metal lid and shut off burner)"
+      },
+      {
+        "id": "tactical-dtmf",
+        "label": "Tactical DTMF Dispatch",
+        "score": 20,
+        "maxScore": 20,
+        "passed": true,
+        "timestampMs": 15000,
+        "timestampLabel": "00:15",
+        "evidence": "E-14 dispatched via DTMF to 418 Oak Street, Apartment 4B"
+      },
+      {
+        "id": "callback-hazard",
+        "label": "Callback & Hazard Audit",
+        "score": 0,
+        "maxScore": 20,
+        "passed": false,
+        "timestampMs": null,
+        "timestampLabel": "--:--",
+        "evidence": "Neither callback number nor secondary hazard details verified"
+      }
+    ]
+  },
+  "activeCallerTurnId": null,
+  "incidentLabel": "418 Oak St · Apt 4B",
+  "locationHint": "North Oak Sector · Multi-unit residential",
+  "incidentPoint": {
+    "x": 610,
+    "y": 245
+  },
+  "completionReason": "UNITS_ON_SCENE"
+}

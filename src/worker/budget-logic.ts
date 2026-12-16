@@ -18,6 +18,11 @@ export interface QuotaRow {
   callCount: number;
 }
 
+export interface RateLimitRow {
+  windowStartMs: number;
+  hitCount: number;
+}
+
 export interface LinkCodeRecord {
   linkCode: string;
   boardId: string;
@@ -38,6 +43,8 @@ export interface BudgetStore {
   upsertCallerQuota(callerHash: string, row: QuotaRow): void;
   getDestQuota(destHash: string): QuotaRow | null;
   upsertDestQuota(destHash: string, row: QuotaRow): void;
+  getRateLimit(bucketKey: string): RateLimitRow | null;
+  upsertRateLimit(bucketKey: string, row: RateLimitRow): void;
   getBoardLink(linkCode: string, nowMs: number): LinkCodeRecord | null;
   insertOrKeepBoardLink(record: LinkCodeRecord): void;
   refreshBoardLinkExpiry(
@@ -209,4 +216,133 @@ export function resolveAndRefreshBoardLink(
     nowMs + LINK_CODE_TTL_MS
   );
   return { boardId: record.boardId, scenarioId: record.scenarioId };
+}
+
+export interface RateLimitResult {
+  allowed: boolean;
+  remaining: number;
+  resetAtMs: number;
+}
+
+export function isRateLimited(
+  store: BudgetStore,
+  bucketKey: string,
+  maxHits: number,
+  windowMs: number,
+  nowMs: number
+): boolean {
+  const existing = store.getRateLimit(bucketKey);
+  if (!existing || nowMs - existing.windowStartMs >= windowMs) {
+    return false;
+  }
+  return existing.hitCount >= maxHits;
+}
+
+export const AUTH_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+export const MAX_AUTH_ATTEMPTS_PER_IP = 10;
+export const MAX_AUTH_ATTEMPTS_GLOBAL = 200;
+
+export function checkRateLimit(
+  store: BudgetStore,
+  bucketKey: string,
+  maxHits: number,
+  windowMs: number,
+  nowMs: number
+): RateLimitResult {
+  store.pruneExpired(nowMs);
+  const existing = store.getRateLimit(bucketKey);
+  if (!existing || nowMs - existing.windowStartMs >= windowMs) {
+    if (maxHits <= 0) {
+      return { allowed: false, remaining: 0, resetAtMs: nowMs + windowMs };
+    }
+    store.upsertRateLimit(bucketKey, { windowStartMs: nowMs, hitCount: 1 });
+    return {
+      allowed: true,
+      remaining: maxHits - 1,
+      resetAtMs: nowMs + windowMs
+    };
+  }
+
+  if (existing.hitCount >= maxHits) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetAtMs: existing.windowStartMs + windowMs
+    };
+  }
+
+  const nextCount = existing.hitCount + 1;
+  store.upsertRateLimit(bucketKey, {
+    windowStartMs: existing.windowStartMs,
+    hitCount: nextCount
+  });
+  return {
+    allowed: true,
+    remaining: Math.max(0, maxHits - nextCount),
+    resetAtMs: existing.windowStartMs + windowMs
+  };
+}
+
+export function consumeAuthAttempt(
+  store: BudgetStore,
+  ipBucketKey: string,
+  nowMs: number,
+  maxPerIp = MAX_AUTH_ATTEMPTS_PER_IP,
+  maxGlobal = MAX_AUTH_ATTEMPTS_GLOBAL,
+  windowMs = AUTH_ATTEMPT_WINDOW_MS
+): RateLimitResult {
+  store.pruneExpired(nowMs);
+  const globalBucketKey = "auth-attempt:global";
+
+  const ipExisting = store.getRateLimit(ipBucketKey);
+  const ipActive = ipExisting && nowMs - ipExisting.windowStartMs < windowMs;
+  if (ipActive && ipExisting.hitCount >= maxPerIp) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetAtMs: ipExisting.windowStartMs + windowMs
+    };
+  }
+
+  const globalExisting = store.getRateLimit(globalBucketKey);
+  const globalActive =
+    globalExisting && nowMs - globalExisting.windowStartMs < windowMs;
+  if (globalActive && globalExisting.hitCount >= maxGlobal) {
+    return {
+      allowed: false,
+      remaining: 0,
+      resetAtMs: globalExisting.windowStartMs + windowMs
+    };
+  }
+
+  const ipRes = checkRateLimit(store, ipBucketKey, maxPerIp, windowMs, nowMs);
+  const globalRes = checkRateLimit(
+    store,
+    globalBucketKey,
+    maxGlobal,
+    windowMs,
+    nowMs
+  );
+  return {
+    allowed: ipRes.allowed && globalRes.allowed,
+    remaining: Math.min(ipRes.remaining, globalRes.remaining),
+    resetAtMs: Math.min(ipRes.resetAtMs, globalRes.resetAtMs)
+  };
+}
+
+export function refundAuthAttempt(
+  store: BudgetStore,
+  ipBucketKey: string,
+  nowMs: number,
+  windowMs = AUTH_ATTEMPT_WINDOW_MS
+): void {
+  for (const key of [ipBucketKey, "auth-attempt:global"]) {
+    const existing = store.getRateLimit(key);
+    if (existing && nowMs - existing.windowStartMs < windowMs && existing.hitCount > 0) {
+      store.upsertRateLimit(key, {
+        windowStartMs: existing.windowStartMs,
+        hitCount: existing.hitCount - 1
+      });
+    }
+  }
 }

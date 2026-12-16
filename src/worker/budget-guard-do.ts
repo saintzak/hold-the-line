@@ -5,16 +5,22 @@ import {
   MAX_CONCURRENT_LIVE_CALLS,
   MAX_DAILY_LIVE_SECONDS,
   MIN_SAFE_BALANCE_USD,
+  checkRateLimit,
+  consumeAuthAttempt,
   evaluateAndAcquireLiveCall,
   getUtcDayKey,
+  isRateLimited,
   registerBoardLinkSafe,
+  refundAuthAttempt,
   releaseLiveCallLease,
   resolveAndRefreshBoardLink,
   type ActiveCallLease,
   type BudgetStore,
   type LinkCodeRecord,
   type LiveCallPermit,
-  type QuotaRow
+  type QuotaRow,
+  type RateLimitResult,
+  type RateLimitRow
 } from "./budget-logic";
 
 export {
@@ -61,6 +67,11 @@ class SqlBudgetStore implements BudgetStore {
       LEASE_TTL_MS
     );
     this.sql.exec("DELETE FROM link_codes WHERE expires_at_ms <= ?", nowMs);
+    this.sql.exec(
+      "DELETE FROM rate_limits WHERE ? - window_start_ms > ?",
+      nowMs,
+      24 * 60 * 60 * 1000
+    );
   }
 
   getDailySeconds(dayUtc: string): number {
@@ -181,6 +192,30 @@ class SqlBudgetStore implements BudgetStore {
     );
   }
 
+  getRateLimit(bucketKey: string): RateLimitRow | null {
+    const row = this.sql
+      .exec<{ window_start_ms: number; hit_count: number }>(
+        "SELECT window_start_ms, hit_count FROM rate_limits WHERE bucket_key = ?",
+        bucketKey
+      )
+      .toArray()[0];
+    if (!row) return null;
+    return { windowStartMs: row.window_start_ms, hitCount: row.hit_count };
+  }
+
+  upsertRateLimit(bucketKey: string, row: RateLimitRow): void {
+    this.sql.exec(
+      `INSERT INTO rate_limits (bucket_key, window_start_ms, hit_count)
+       VALUES (?, ?, ?)
+       ON CONFLICT(bucket_key) DO UPDATE SET
+         window_start_ms = excluded.window_start_ms,
+         hit_count = excluded.hit_count`,
+      bucketKey,
+      row.windowStartMs,
+      row.hitCount
+    );
+  }
+
   getBoardLink(linkCode: string, nowMs: number): LinkCodeRecord | null {
     const row = this.sql
       .exec<{
@@ -270,6 +305,11 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
           balance_usd REAL NOT NULL,
           checked_at_ms INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS rate_limits (
+          bucket_key TEXT PRIMARY KEY,
+          window_start_ms INTEGER NOT NULL,
+          hit_count INTEGER NOT NULL
+        );
       `);
     });
   }
@@ -354,12 +394,18 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
         }
       );
       if (!res.ok) {
-        return { ok: true, balanceUsd: cached?.balance_usd ?? null };
+        const cachedOk = cached
+          ? cached.balance_usd >= MIN_SAFE_BALANCE_USD
+          : true;
+        return { ok: cachedOk, balanceUsd: cached?.balance_usd ?? null };
       }
       const data = (await res.json()) as { balance?: string };
       const parsed = Number.parseFloat(data.balance ?? "");
       if (!Number.isFinite(parsed)) {
-        return { ok: true, balanceUsd: cached?.balance_usd ?? null };
+        const cachedOk = cached
+          ? cached.balance_usd >= MIN_SAFE_BALANCE_USD
+          : true;
+        return { ok: cachedOk, balanceUsd: cached?.balance_usd ?? null };
       }
       this.ctx.storage.sql.exec(
         `INSERT INTO balance_cache (id, balance_usd, checked_at_ms)
@@ -375,7 +421,10 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
         balanceUsd: parsed
       };
     } catch {
-      return { ok: true, balanceUsd: cached?.balance_usd ?? null };
+      const cachedOk = cached
+        ? cached.balance_usd >= MIN_SAFE_BALANCE_USD
+        : true;
+      return { ok: cachedOk, balanceUsd: cached?.balance_usd ?? null };
     }
   }
 
@@ -434,5 +483,34 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
       durationSeconds,
       Date.now()
     );
+  }
+
+  async hasActiveLease(leaseId: string): Promise<boolean> {
+    this.store.pruneExpired(Date.now());
+    return this.store.getActiveCall(leaseId) !== null;
+  }
+
+  async isRateLimited(
+    bucketKey: string,
+    maxHits: number,
+    windowMs: number
+  ): Promise<boolean> {
+    return isRateLimited(this.store, bucketKey, maxHits, windowMs, Date.now());
+  }
+
+  async checkRateLimit(
+    bucketKey: string,
+    maxHits: number,
+    windowMs: number
+  ): Promise<RateLimitResult> {
+    return checkRateLimit(this.store, bucketKey, maxHits, windowMs, Date.now());
+  }
+
+  async consumeAuthAttempt(ipBucketKey: string): Promise<RateLimitResult> {
+    return consumeAuthAttempt(this.store, ipBucketKey, Date.now());
+  }
+
+  async refundAuthAttempt(ipBucketKey: string): Promise<void> {
+    refundAuthAttempt(this.store, ipBucketKey, Date.now());
   }
 }

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
 import net from "node:net";
 import WebSocket from "ws";
@@ -36,10 +39,13 @@ function openWs(url) {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
     const messages = [];
+    const rawMessages = [];
     const closeInfo = { closed: false, code: null, reason: "" };
     ws.on("message", (raw) => {
+      const text = raw.toString();
+      rawMessages.push(text);
       try {
-        messages.push(JSON.parse(raw.toString()));
+        messages.push(JSON.parse(text));
       } catch {
         // Ignore non-JSON frames
       }
@@ -49,7 +55,7 @@ function openWs(url) {
       closeInfo.code = code;
       closeInfo.reason = reason.toString();
     });
-    ws.once("open", () => resolve({ ws, messages, closeInfo }));
+    ws.once("open", () => resolve({ ws, messages, rawMessages, closeInfo }));
     ws.once("error", reject);
   });
 }
@@ -92,11 +98,21 @@ async function main() {
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   const wsBase = `ws://127.0.0.1:${port}`;
+  const persistDir = mkdtempSync(join(tmpdir(), "htl-e2e-"));
   const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
 
   const wrangler = spawn(
     npxCmd,
-    ["wrangler", "dev", "--ip", "127.0.0.1", "--port", String(port)],
+    [
+      "wrangler",
+      "dev",
+      "--ip",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--persist-to",
+      persistDir
+    ],
     {
       stdio: ["ignore", "pipe", "pipe"],
       shell: process.platform === "win32"
@@ -125,9 +141,15 @@ async function main() {
     assert.equal(cfg.outboundEnabled, false);
     assert.equal(cfg.scenarios.length, 3);
 
-    // 3. Guessable 4-char session ID returns 404
+    // 3. Guessable 4-char & unknown purged 24-char session IDs return 404 (including WS)
     const shortSessionRes = await fetch(`${baseUrl}/api/session/ABCD`);
     assert.equal(shortSessionRes.status, 404);
+    const missingSessionRes = await fetch(`${baseUrl}/api/session/unknown-board-00000001`);
+    assert.equal(missingSessionRes.status, 404);
+    const missingBoardWsStatus = await expectWsRejected(
+      `${wsBase}/ws/board?boardId=unknown-board-00000001`
+    );
+    assert.equal(missingBoardWsStatus, 404);
 
     // 4. Outbound and token endpoints return 503 when disabled/unconfigured
     const outboundOffRes = await fetch(`${baseUrl}/api/twilio/outbound`, {
@@ -202,6 +224,15 @@ async function main() {
       assert.notEqual(relay1.ws.readyState, WebSocket.OPEN);
       relay1.ws.terminate();
 
+      // Ping auto-response must reply "pong" without waking full state
+      board.ws.send("ping");
+      await waitUntil(
+        () => board.rawMessages.includes("pong"),
+        4000,
+        "board WebSocket ping/pong auto-response"
+      );
+
+      // Mode override attempt in sim setup payload must remain strictly "sim"
       relay2.ws.send(
         JSON.stringify({
           type: "setup",
@@ -213,7 +244,8 @@ async function main() {
           customParameters: {
             boardId,
             scenarioId: "grease-fire-oak",
-            mode: "sim"
+            mode: "pstn",
+            leaseId: "evil-lease-override"
           }
         })
       );
@@ -222,6 +254,18 @@ async function main() {
         () => relay2.messages.some((m) => m.type === "text"),
         6000,
         "opening ConversationRelay text tokens"
+      );
+
+      await waitUntil(
+        () =>
+          board.messages.some(
+            (m) =>
+              m.type === "snapshot" &&
+              m.snapshot.status === "ACTIVE" &&
+              m.snapshot.mode === "sim"
+          ),
+        4000,
+        "simulator mode cannot escalate to pstn via setup payload"
       );
 
       relay2.ws.send(
@@ -369,13 +413,85 @@ async function main() {
       board2.ws.close();
     }
 
-    console.log("ALL E2E CHECKS PASSED");
+    console.log("ALL BASE E2E CHECKS PASSED");
   } catch (err) {
     console.error("E2E FAILURE:", err);
     if (stderrLog) console.error("WRANGLER STDERR:\n", stderrLog);
     process.exitCode = 1;
   } finally {
     killProcessTree(wrangler);
+    rmSync(persistDir, { recursive: true, force: true });
+  }
+
+  if (process.exitCode) return;
+
+  // Concurrent auth throttling: 30 parallel wrong access codes must yield 10x 401 and 20x 429
+  const authPort = await getFreePort();
+  const authBaseUrl = `http://127.0.0.1:${authPort}`;
+  const authPersistDir = mkdtempSync(join(tmpdir(), "htl-e2e-auth-"));
+  const authWrangler = spawn(
+    npxCmd,
+    [
+      "wrangler",
+      "dev",
+      "--ip",
+      "127.0.0.1",
+      "--port",
+      String(authPort),
+      "--persist-to",
+      authPersistDir,
+      "--var",
+      "JUDGE_ACCESS_CODE:hold-line-test-secret-16"
+    ],
+    {
+      stdio: ["ignore", "pipe", "pipe"],
+      shell: process.platform === "win32"
+    }
+  );
+  let authStderr = "";
+  authWrangler.stderr.on("data", (chunk) => {
+    authStderr += chunk.toString();
+  });
+
+  try {
+    await waitForServer(authBaseUrl);
+
+    // 12 sequential valid-code requests must pass auth without tripping 10/15m IP cap (returns 503 for missing Twilio creds, never 429/401)
+    for (let i = 0; i < 12; i++) {
+      const okAuthRes = await fetch(`${authBaseUrl}/api/twilio/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ accessCode: "hold-line-test-secret-16" })
+      });
+      assert.equal(
+        okAuthRes.status,
+        503,
+        `Sequential valid auth attempt #${i + 1} should pass auth into 503 config check, got ${okAuthRes.status}`
+      );
+    }
+
+    const responses = await Promise.all(
+      Array.from({ length: 30 }, (_, idx) =>
+        fetch(`${authBaseUrl}/api/twilio/token`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ accessCode: `wrong-code-attempt-${idx}` })
+        })
+      )
+    );
+    const statuses = responses.map((r) => r.status);
+    const count401 = statuses.filter((s) => s === 401).length;
+    const count429 = statuses.filter((s) => s === 429).length;
+    assert.equal(count401, 10, `Expected 10x 401, got ${count401} (${statuses.join(",")})`);
+    assert.equal(count429, 20, `Expected 20x 429, got ${count429} (${statuses.join(",")})`);
+    console.log("ALL E2E CHECKS PASSED");
+  } catch (err) {
+    console.error("AUTH CONCURRENCY E2E FAILURE:", err);
+    if (authStderr) console.error("AUTH WRANGLER STDERR:\n", authStderr);
+    process.exitCode = 1;
+  } finally {
+    killProcessTree(authWrangler);
+    rmSync(authPersistDir, { recursive: true, force: true });
   }
 }
 

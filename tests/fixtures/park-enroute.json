@@ -1,0 +1,229 @@
+{
+  "boardId": "board-fixture-0013",
+  "linkCode": "330697",
+  "scenarioId": "lost-child-redwood",
+  "scenarioCode": "Missing child · park",
+  "scenarioTitle": "Missing Child at Redwood Trailhead",
+  "callerName": "Arthur Pendelton",
+  "status": "ACTIVE",
+  "mode": "sim",
+  "startedAtMs": 1700000000000,
+  "lastActivityAtMs": 1700000014000,
+  "speakingUntilMs": 1700000017220,
+  "pendingEndAtMs": null,
+  "elapsedMs": 21000,
+  "serverNowMs": 1700000021000,
+  "panicLevel": 38,
+  "controlTakenAtMs": 3300,
+  "interruptCount": 1,
+  "silencePromptsSent": 0,
+  "llmTurnCount": 2,
+  "lastTurnInterruptedWithoutPrompt": false,
+  "facts": {
+    "location": {
+      "unlocked": true,
+      "label": "Exact Location",
+      "value": "Redwood Park, East Boathouse Trail",
+      "unlockedAtMs": 4600,
+      "evidenceQuote": "Arthur, what exact park entrance and trailhead are you standing at?"
+    },
+    "callback": {
+      "unlocked": false,
+      "label": "Callback Number",
+      "value": null,
+      "unlockedAtMs": null,
+      "evidenceQuote": null
+    },
+    "hazard": {
+      "unlocked": true,
+      "label": "Hazard & Description",
+      "value": "7-year-old boy in yellow rain jacket last seen near pond edge",
+      "unlockedAtMs": 10000,
+      "evidenceQuote": "Stay right by the boathouse sign! What is Leo wearing?"
+    },
+    "safetyDirective": {
+      "unlocked": true,
+      "label": "Life-Safety Directive",
+      "value": "Hold stationary at last-seen trailhead marker so units locate you",
+      "unlockedAtMs": 10000,
+      "evidenceQuote": "Stay right by the boathouse sign! What is Leo wearing?"
+    }
+  },
+  "units": [
+    {
+      "id": "E-14",
+      "label": "Engine E-14 (Rescue)",
+      "kind": "FIRE",
+      "dtmfDigit": "1",
+      "status": "STATION",
+      "progress": 0,
+      "etaSeconds": null,
+      "dispatchedAtMs": null,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 140,
+      "y": 125,
+      "stationX": 140,
+      "stationY": 125,
+      "route": [
+        {
+          "x": 140,
+          "y": 125
+        },
+        {
+          "x": 430,
+          "y": 185
+        },
+        {
+          "x": 610,
+          "y": 310
+        },
+        {
+          "x": 760,
+          "y": 440
+        }
+      ]
+    },
+    {
+      "id": "M-07",
+      "label": "Medic M-07 (EMS)",
+      "kind": "EMS",
+      "dtmfDigit": "2",
+      "status": "STATION",
+      "progress": 0,
+      "etaSeconds": null,
+      "dispatchedAtMs": null,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 845,
+      "y": 140,
+      "stationX": 845,
+      "stationY": 140,
+      "route": [
+        {
+          "x": 845,
+          "y": 140
+        },
+        {
+          "x": 845,
+          "y": 310
+        },
+        {
+          "x": 760,
+          "y": 440
+        }
+      ]
+    },
+    {
+      "id": "P-22",
+      "label": "Patrol P-22 (Police)",
+      "kind": "PATROL",
+      "dtmfDigit": "3",
+      "status": "EN_ROUTE",
+      "progress": 0.3888888888888889,
+      "etaSeconds": 11,
+      "dispatchedAtMs": 14000,
+      "arrivedAtMs": null,
+      "releasedAtMs": 14000,
+      "releasedFromProgress": 0,
+      "x": 410,
+      "y": 505,
+      "stationX": 180,
+      "stationY": 505,
+      "route": [
+        {
+          "x": 180,
+          "y": 505
+        },
+        {
+          "x": 485,
+          "y": 505
+        },
+        {
+          "x": 650,
+          "y": 440
+        },
+        {
+          "x": 760,
+          "y": 440
+        }
+      ]
+    }
+  ],
+  "dtmfLog": [
+    {
+      "digit": "3",
+      "unitLabel": "P-22",
+      "timestampMs": 14000,
+      "note": "P-22 rolling to Redwood Park, East Boathouse Trail"
+    }
+  ],
+  "transcript": [
+    {
+      "id": "caller-1",
+      "speaker": "caller",
+      "text": "Please someone pick up I turned around for thirty seconds to tie my boot—",
+      "timestampMs": 0,
+      "interrupted": true,
+      "streaming": false,
+      "audioEndMs": 3300,
+      "audioEndEstimated": false,
+      "interruptedAfterMs": 3300,
+      "interruptedAtMs": 3300,
+      "unspokenText": "and my seven-year-old grandson Leo vanished off the path and there is a deep duck pond down the slope I am going to start sprinting up the north ridge road right now to look—"
+    },
+    {
+      "id": "disp-2",
+      "speaker": "dispatcher",
+      "text": "Arthur, what exact park entrance and trailhead are you standing at?",
+      "timestampMs": 4600,
+      "interrupted": false
+    },
+    {
+      "id": "caller-3",
+      "speaker": "caller",
+      "text": "Redwood Park, East Boathouse Trail—East Boathouse Trail inside Redwood Park, fifty yards east of the wooden bridge!",
+      "timestampMs": 4600,
+      "interrupted": false,
+      "streaming": false,
+      "audioEndMs": 11060,
+      "audioEndEstimated": true
+    },
+    {
+      "id": "disp-4",
+      "speaker": "dispatcher",
+      "text": "Stay right by the boathouse sign! What is Leo wearing?",
+      "timestampMs": 10000,
+      "interrupted": false
+    },
+    {
+      "id": "caller-5",
+      "speaker": "caller",
+      "text": "Alright—I stopped moving! Standing right against the East Boathouse Trail kiosk in a gray coat so officers spot me.",
+      "timestampMs": 10000,
+      "interrupted": false,
+      "streaming": false,
+      "audioEndMs": 17220,
+      "audioEndEstimated": true
+    },
+    {
+      "id": "sys-6",
+      "speaker": "system",
+      "text": "[DTMF 3] P-22 rolling to Redwood Park, East Boathouse Trail",
+      "timestampMs": 14000,
+      "interrupted": false,
+      "dtmfDigit": "3"
+    }
+  ],
+  "debrief": null,
+  "activeCallerTurnId": null,
+  "incidentLabel": "Redwood Park · East Boathouse",
+  "locationHint": "East Basin · Trail & pond perimeter",
+  "incidentPoint": {
+    "x": 760,
+    "y": 440
+  },
+  "completionReason": null
+}

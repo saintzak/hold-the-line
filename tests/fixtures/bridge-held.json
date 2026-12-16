@@ -1,0 +1,216 @@
+{
+  "boardId": "board-fixture-0009",
+  "linkCode": "330697",
+  "scenarioId": "bridge-collision-harbor",
+  "scenarioCode": "Disabled vehicle · bridge",
+  "scenarioTitle": "Harbor Bridge Blind-Lane Spinout",
+  "callerName": "Nadia Okafor",
+  "status": "ACTIVE",
+  "mode": "sim",
+  "startedAtMs": 1700000000000,
+  "lastActivityAtMs": 1700000007000,
+  "speakingUntilMs": 1700000011280,
+  "pendingEndAtMs": null,
+  "elapsedMs": 18000,
+  "serverNowMs": 1700000018000,
+  "panicLevel": 56,
+  "controlTakenAtMs": 3100,
+  "interruptCount": 1,
+  "silencePromptsSent": 0,
+  "llmTurnCount": 1,
+  "lastTurnInterruptedWithoutPrompt": false,
+  "facts": {
+    "location": {
+      "unlocked": false,
+      "label": "Exact Location",
+      "value": null,
+      "unlockedAtMs": null,
+      "evidenceQuote": null
+    },
+    "callback": {
+      "unlocked": false,
+      "label": "Callback Number",
+      "value": null,
+      "unlockedAtMs": null,
+      "evidenceQuote": null
+    },
+    "hazard": {
+      "unlocked": false,
+      "label": "Hazard & Description",
+      "value": null,
+      "unlockedAtMs": null,
+      "evidenceQuote": null
+    },
+    "safetyDirective": {
+      "unlocked": true,
+      "label": "Life-Safety Directive",
+      "value": "Stay belted inside vehicle with hazards on; do not step into traffic",
+      "unlockedAtMs": 5200,
+      "evidenceQuote": "Keep your seatbelt buckled, stay inside the car with hazards on!"
+    }
+  },
+  "units": [
+    {
+      "id": "E-14",
+      "label": "Engine E-14 (Fire)",
+      "kind": "FIRE",
+      "dtmfDigit": "1",
+      "status": "STATION",
+      "progress": 0,
+      "etaSeconds": null,
+      "dispatchedAtMs": null,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 140,
+      "y": 125,
+      "stationX": 140,
+      "stationY": 125,
+      "route": [
+        {
+          "x": 140,
+          "y": 125
+        },
+        {
+          "x": 230,
+          "y": 240
+        },
+        {
+          "x": 350,
+          "y": 350
+        },
+        {
+          "x": 485,
+          "y": 350
+        }
+      ]
+    },
+    {
+      "id": "M-07",
+      "label": "Medic M-07 (EMS)",
+      "kind": "EMS",
+      "dtmfDigit": "2",
+      "status": "STATION",
+      "progress": 0,
+      "etaSeconds": null,
+      "dispatchedAtMs": null,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 845,
+      "y": 140,
+      "stationX": 845,
+      "stationY": 140,
+      "route": [
+        {
+          "x": 845,
+          "y": 140
+        },
+        {
+          "x": 710,
+          "y": 265
+        },
+        {
+          "x": 590,
+          "y": 350
+        },
+        {
+          "x": 485,
+          "y": 350
+        }
+      ]
+    },
+    {
+      "id": "P-22",
+      "label": "Patrol P-22 (Police)",
+      "kind": "PATROL",
+      "dtmfDigit": "3",
+      "status": "EN_ROUTE",
+      "progress": 0.35,
+      "etaSeconds": null,
+      "dispatchedAtMs": 7000,
+      "arrivedAtMs": null,
+      "releasedAtMs": null,
+      "releasedFromProgress": 0,
+      "x": 295,
+      "y": 457,
+      "stationX": 180,
+      "stationY": 505,
+      "route": [
+        {
+          "x": 180,
+          "y": 505
+        },
+        {
+          "x": 300,
+          "y": 455
+        },
+        {
+          "x": 410,
+          "y": 350
+        },
+        {
+          "x": 485,
+          "y": 350
+        }
+      ]
+    }
+  ],
+  "dtmfLog": [
+    {
+      "digit": "3",
+      "unitLabel": "P-22",
+      "timestampMs": 7000,
+      "note": "P-22 staging pending address lock"
+    }
+  ],
+  "transcript": [
+    {
+      "id": "caller-1",
+      "speaker": "caller",
+      "text": "Hi I just hydroplaned into the center concrete divider on the bridge—",
+      "timestampMs": 0,
+      "interrupted": true,
+      "streaming": false,
+      "audioEndMs": 3100,
+      "audioEndEstimated": false,
+      "interruptedAfterMs": 3100,
+      "interruptedAtMs": 3100,
+      "unspokenText": "and my engine died in the fast lane and trucks are flying past in the fog I am taking my seatbelt off to check the bumper and wave them down—"
+    },
+    {
+      "id": "disp-2",
+      "speaker": "dispatcher",
+      "text": "Keep your seatbelt buckled, stay inside the car with hazards on!",
+      "timestampMs": 5200,
+      "interrupted": false
+    },
+    {
+      "id": "caller-3",
+      "speaker": "caller",
+      "text": "Clicking my seatbelt back in—hazards are flashing! Staying inside with both hands off the door handle.",
+      "timestampMs": 5200,
+      "interrupted": false,
+      "streaming": false,
+      "audioEndMs": 11280,
+      "audioEndEstimated": true
+    },
+    {
+      "id": "sys-4",
+      "speaker": "system",
+      "text": "[DTMF 3] P-22 staging pending address lock",
+      "timestampMs": 7000,
+      "interrupted": false,
+      "dtmfDigit": "3"
+    }
+  ],
+  "debrief": null,
+  "activeCallerTurnId": null,
+  "incidentLabel": "Harbor Bridge · MP 6 NB",
+  "locationHint": "Harbor Viaduct · Fast-lane visibility drop",
+  "incidentPoint": {
+    "x": 485,
+    "y": 350
+  },
+  "completionReason": null
+}

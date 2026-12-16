@@ -34,7 +34,6 @@ const RETENTION_PURGE_MS = 24 * 60 * 60 * 1000;
 export class CallSessionDO extends DurableObject<AppEnv> {
   private activeGenerationAbort: AbortController | null = null;
   private stateCache: SessionSnapshot | null = null;
-  private activeLeaseId: string | null = null;
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     super(ctx, env);
@@ -44,8 +43,65 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           id INTEGER PRIMARY KEY CHECK (id = 1),
           json TEXT NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS session_meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
       `);
+      this.ctx.setWebSocketAutoResponse(
+        new WebSocketRequestResponsePair("ping", "pong")
+      );
     });
+  }
+
+  private hasStoredSession(): boolean {
+    if (this.stateCache) {
+      return true;
+    }
+    const row = this.ctx.storage.sql
+      .exec<{ id: number }>("SELECT id FROM session_state WHERE id = 1")
+      .toArray()[0];
+    return Boolean(row);
+  }
+
+  private getMeta(key: string): string | null {
+    const row = this.ctx.storage.sql
+      .exec<{ value: string }>(
+        "SELECT value FROM session_meta WHERE key = ?",
+        key
+      )
+      .toArray()[0];
+    return row?.value ?? null;
+  }
+
+  private setMeta(key: string, value: string | null): void {
+    if (value === null) {
+      this.ctx.storage.sql.exec("DELETE FROM session_meta WHERE key = ?", key);
+      return;
+    }
+    this.ctx.storage.sql.exec(
+      `INSERT INTO session_meta (key, value)
+       VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+      key,
+      value
+    );
+  }
+
+  private getActiveLeaseId(): string | null {
+    return this.getMeta("activeLeaseId");
+  }
+
+  private setActiveLeaseId(leaseId: string | null): void {
+    this.setMeta("activeLeaseId", leaseId);
+  }
+
+  private getPendingTurnFullText(): string | null {
+    return this.getMeta("pendingTurnFullText");
+  }
+
+  private setPendingTurnFullText(text: string | null): void {
+    this.setMeta("pendingTurnFullText", text);
   }
 
   private loadState(
@@ -129,9 +185,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
   }
 
   private async releaseLiveLease(durationMs: number): Promise<void> {
-    if (!this.activeLeaseId) return;
-    const leaseId = this.activeLeaseId;
-    this.activeLeaseId = null;
+    const leaseId = this.getActiveLeaseId();
+    if (!leaseId) return;
+    this.setActiveLeaseId(null);
     try {
       const guard = this.env.BUDGET_GUARD_DO.getByName("global-budget-guard");
       await guard.releaseLiveCall(leaseId, Math.ceil(durationMs / 1000));
@@ -161,6 +217,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
     this.abortActiveGeneration();
     await this.ctx.storage.deleteAlarm();
+    this.setPendingTurnFullText(null);
+    this.setActiveLeaseId(null);
     const scenario = getScenario(scenarioId ?? existing?.scenarioId);
     const effectiveLinkCode =
       linkCode && linkCode !== "000000"
@@ -188,9 +246,21 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     const linkCode = url.searchParams.get("linkCode") || "000000";
     const scenarioParam = url.searchParams.get("scenarioId") || undefined;
     const scenarioId = getScenario(scenarioParam).id;
-    const modeParam = (url.searchParams.get("mode") || "sim") as SessionMode;
+    const rawMode = url.searchParams.get("mode") || "sim";
+    if (
+      rawMode !== "sim" &&
+      rawMode !== "pstn" &&
+      rawMode !== "webrtc" &&
+      rawMode !== "outbound"
+    ) {
+      return new Response("Invalid session mode", { status: 400 });
+    }
+    const modeParam: SessionMode = rawMode;
 
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
+      if (!this.hasStoredSession()) {
+        return new Response("Session not found", { status: 404 });
+      }
       const isRelay = url.pathname.endsWith("/relay");
       const role = isRelay ? "relay" : "board";
       const existing = this.loadState(boardId, linkCode, scenarioId);
@@ -224,7 +294,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-      this.ctx.acceptWebSocket(server, [role]);
+      const tags = isRelay ? [role, `mode:${modeParam}`] : [role];
+      this.ctx.acceptWebSocket(server, tags);
 
       if (!isRelay) {
         if (existing.linkCode && existing.linkCode !== "000000") {
@@ -241,11 +312,15 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         server.send(
           JSON.stringify({
             type: "snapshot",
-            snapshot: existing
+            snapshot: { ...existing, serverNowMs: Date.now() }
           } satisfies BoardOutboundMessage)
         );
       } else if (existing.status === "IDLE") {
-        const updated: SessionSnapshot = { ...existing, mode: modeParam };
+        const updated: SessionSnapshot = {
+          ...existing,
+          mode: modeParam,
+          serverNowMs: Date.now()
+        };
         this.saveState(updated);
       }
 
@@ -273,8 +348,11 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       return Response.json({ snapshot: result.snapshot });
     }
 
+    if (!this.hasStoredSession()) {
+      return Response.json({ error: "Session not found." }, { status: 404 });
+    }
     const snapshot = await this.getSnapshot(boardId);
-    return Response.json({ snapshot });
+    return Response.json({ snapshot: { ...snapshot, serverNowMs: Date.now() } });
   }
 
   private async streamOpeningMonologue(
@@ -283,6 +361,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     mode: SessionMode,
     abort: AbortController
   ): Promise<void> {
+    this.setPendingTurnFullText(monologue);
     const delayMs = mode === "sim" ? 20 : 0;
     let accumulated = "";
     await streamTextChunks(monologue, abort.signal, delayMs, (token, last) => {
@@ -326,6 +405,12 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     mode: SessionMode,
     abort: AbortController
   ): Promise<void> {
+    const hasRemoteLlm = Boolean(
+      this.env.GROQ_API_KEY?.trim() || this.env.GEMINI_API_KEY?.trim()
+    );
+    this.setPendingTurnFullText(
+      hasRemoteLlm ? null : normalizeForSpeech(plan.deterministicReply)
+    );
     const delayMs = mode === "sim" ? 22 : 0;
     let accumulated = "";
 
@@ -354,6 +439,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           done: last
         });
         if (last) {
+          if (accumulated.trim().length > 0) {
+            this.setPendingTurnFullText(accumulated);
+          }
           this.saveState(next);
           this.broadcastSnapshot(next);
         }
@@ -363,6 +451,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     if (!abort.signal.aborted) {
       const current = this.loadState();
       const finalized = finalizeCallerTurn(current, plan.turnId);
+      if (accumulated.trim().length > 0) {
+        this.setPendingTurnFullText(accumulated);
+      }
       this.saveState(finalized);
       this.broadcastSnapshot(finalized);
     }
@@ -372,7 +463,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
   }
 
-  private handleRelayMessage(raw: string): void {
+  private handleRelayMessage(raw: string, socketMode: SessionMode): void {
     let msg: ConversationRelayInboundMessage;
     try {
       msg = JSON.parse(raw) as ConversationRelayInboundMessage;
@@ -384,10 +475,14 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.abortActiveGeneration();
       const paramBoard = msg.customParameters?.boardId;
       const paramScenario = msg.customParameters?.scenarioId;
-      const paramMode = msg.customParameters?.mode as SessionMode | undefined;
       const paramLease = msg.customParameters?.leaseId;
-      if (paramLease) {
-        this.activeLeaseId = paramLease;
+
+      const mode: SessionMode = socketMode;
+
+      if (mode !== "sim" && paramLease) {
+        this.setActiveLeaseId(paramLease);
+      } else if (mode === "sim") {
+        this.setActiveLeaseId(null);
       }
 
       const prev = this.loadState(
@@ -398,15 +493,18 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
       const base: SessionSnapshot = {
         ...prev,
-        boardId: paramBoard || prev.boardId,
-        scenarioId: paramScenario ? getScenario(paramScenario).id : prev.scenarioId
+        boardId: prev.boardId || paramBoard || "local-board-session",
+        scenarioId:
+          socketMode === "sim" && paramScenario
+            ? getScenario(paramScenario).id
+            : prev.scenarioId
       };
-      const mode: SessionMode = paramMode ?? prev.mode ?? "sim";
       const { state, openingMonologue, turnId } = startSession(
         base,
         mode,
         Date.now()
       );
+      this.setPendingTurnFullText(openingMonologue);
       this.saveState(state);
       this.broadcastSnapshot(state);
       this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + 1000));
@@ -424,11 +522,14 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const current = this.loadState();
       const durationMs =
         msg.durationUntilInterruptMs ?? msg.durationUntilInterrupt ?? 0;
+      const plannedFull = this.getPendingTurnFullText() ?? undefined;
+      this.setPendingTurnFullText(null);
       const updated = applyInterrupt(
         current,
         msg.utteranceUntilInterrupt ?? "",
         durationMs,
-        Date.now()
+        Date.now(),
+        plannedFull
       );
       this.saveState(updated);
       this.broadcastSnapshot(updated);
@@ -448,6 +549,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         return;
       }
       this.abortActiveGeneration();
+      this.setPendingTurnFullText(null);
       const current = this.loadState();
       if (current.llmTurnCount >= MAX_LLM_TURNS_PER_SESSION) {
         this.sendRelay({
@@ -509,7 +611,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       ws.send(
         JSON.stringify({
           type: "snapshot",
-          snapshot: current
+          snapshot: { ...current, serverNowMs: Date.now() }
         } satisfies BoardOutboundMessage)
       );
       return;
@@ -588,6 +690,14 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     if (typeof message !== "string") {
       return;
     }
+    if (message.length > 16_384) {
+      try {
+        ws.close(1009, "Message too large");
+      } catch {
+        // Ignore already closed socket
+      }
+      return;
+    }
     const tags = this.ctx.getTags(ws);
     if (tags.includes("relay")) {
       const relays = this.ctx.getWebSockets("relay");
@@ -595,7 +705,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       if (latestRelay && ws !== latestRelay) {
         return;
       }
-      this.handleRelayMessage(message);
+      const modeTag = tags.find((t) => t.startsWith("mode:"));
+      const socketMode = (modeTag ? modeTag.slice(5) : "sim") as SessionMode;
+      this.handleRelayMessage(message, socketMode);
     } else if (tags.includes("board")) {
       this.handleBoardMessage(ws, message);
     }
@@ -636,7 +748,15 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     const current = this.loadState();
 
     if (current.status === "COMPLETED" && current.pendingEndAtMs === null) {
-      await this.ctx.storage.deleteAll();
+      for (const socket of this.ctx.getWebSockets("board")) {
+        try {
+          socket.close(4404, "Session expired");
+        } catch {
+          // Ignore already closed board socket
+        }
+      }
+      this.ctx.storage.sql.exec("DELETE FROM session_state;");
+      this.ctx.storage.sql.exec("DELETE FROM session_meta;");
       this.stateCache = null;
       await this.ctx.storage.deleteAlarm();
       return;
@@ -650,6 +770,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
     if (outcome.unpromptedSpeech) {
       const spoken = normalizeForSpeech(outcome.unpromptedSpeech.text);
+      this.setPendingTurnFullText(spoken);
       this.sendRelay({
         type: "text",
         token: spoken,
