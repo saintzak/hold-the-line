@@ -59,7 +59,7 @@ npm run build
 npm run dev
 ```
 
-Open `https://hold-the-line.localhost` (via `portless`) or run `npm run dev:direct` for `http://127.0.0.1:8787`.
+Open the URL printed by `portless` (for example `https://hold-the-line.localhost` or `https://hold-the-line.localhost:1355`), or run `npm run dev:direct` for `http://127.0.0.1:8787`.
 
 ### Optional Live Twilio & LLM Credentials
 

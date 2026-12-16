@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
     outDir: "dist/client",
-    emptyOutDir: true,
+    emptyOutDir: process.env.VITE_KEEP_DIST !== "1",
     sourcemap: false
   }
 });
