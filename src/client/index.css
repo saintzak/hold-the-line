@@ -1,41 +1,89 @@
 @import "tailwindcss";
 
+@font-face {
+  font-family: "IBM Plex Sans Fallback";
+  src: local("Segoe UI"), local("Inter"), local("Helvetica Neue"), local("Arial");
+  size-adjust: 100%;
+  ascent-override: 102.5%;
+  descent-override: 27.5%;
+  line-gap-override: 0%;
+}
+
+@theme {
+  --color-plane-0: #0A0C0F;
+  --color-plane-1: #12161B;
+  --color-plane-2: #1A1F26;
+  --color-hairline: #333B48;
+  --color-hairline-strong: #465163;
+  --color-ink-1: #E6E9EE;
+  --color-ink-2: #A8B1BE;
+  --color-ink-3: #838D9C;
+  --color-ink-4: #656E7D;
+  --color-voice: #B9A6FF;
+  --color-caution: #F2B33D;
+  --color-danger: #EF5B4F;
+  --color-fire: #F27A5E;
+  --color-ems: #4CC9A0;
+  --color-patrol: #6FA8F5;
+}
+
 @layer base {
   :root {
     color-scheme: dark;
   }
 
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
   body {
-    font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    background-color: #0b0f14;
-    color: #f1f5f9;
+    font-family: "IBM Plex Sans", "IBM Plex Sans Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background-color: var(--color-plane-0);
+    color: var(--color-ink-1);
+    overflow-x: hidden;
   }
 
   code,
   pre,
   .font-mono {
-    font-family: "JetBrains Mono", "Cascadia Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-variant-numeric: tabular-nums;
   }
 }
 
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.92);
-    opacity: 0.78;
-  }
-  70% {
-    transform: scale(1.45);
-    opacity: 0;
-  }
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+[data-hairline] {
+  border-color: var(--color-hairline);
+}
+
+@keyframes led-held-pulse {
+  0%,
   100% {
-    transform: scale(1.45);
-    opacity: 0;
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
   }
 }
 
-.cad-pulse-ring {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: pulse-ring 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+.led-held-pulse {
+  animation: led-held-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    animation: none !important;
+    transition-duration: 0.001ms !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
 }

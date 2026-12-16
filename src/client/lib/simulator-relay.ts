@@ -11,6 +11,7 @@ export interface SimulatorStatus {
   ttsSupported: boolean;
   sttSupported: boolean;
   micListening: boolean;
+  muted: boolean;
 }
 
 interface SpeechRecognitionAlternativeLike {
@@ -48,6 +49,27 @@ function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+function splitSentences(phrase: string): string[] {
+  const raw = phrase
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (raw.length > 0) return raw;
+  return [phrase];
+}
+
+function pickEnglishVoice(): SpeechSynthesisVoice | null {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    return null;
+  }
+  const voices = window.speechSynthesis.getVoices();
+  return (
+    voices.find((v) => /^en[-_]US/i.test(v.lang) && v.localService) ??
+    voices.find((v) => /^en[-_]/i.test(v.lang)) ??
+    null
+  );
+}
+
 export class LocalConversationRelaySimulator {
   private ws: WebSocket | null = null;
   private textBuffer = "";
@@ -56,8 +78,14 @@ export class LocalConversationRelaySimulator {
   private activeCharIndex = 0;
   private activePanicLevel = 88;
   private callerSpeaking = false;
+  private muted = false;
+  private currentUtterance: SpeechSynthesisUtterance | null = null;
+  private speechQueue: string[] = [];
+  private speechWatchdog: ReturnType<typeof setTimeout> | null = null;
   private recognition: SpeechRecognitionLike | null = null;
   private micListening = false;
+  private pttTranscript = "";
+  private pttMode = false;
   private readonly onStatus: (status: SimulatorStatus) => void;
   private readonly onEnded: (reason?: string) => void;
 
@@ -76,12 +104,21 @@ export class LocalConversationRelaySimulator {
       ttsSupported:
         typeof window !== "undefined" && "speechSynthesis" in window,
       sttSupported: getSpeechRecognitionCtor() !== null,
-      micListening: this.micListening
+      micListening: this.micListening,
+      muted: this.muted
     });
   }
 
   setPanicLevel(panicLevel: number): void {
     this.activePanicLevel = panicLevel;
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (muted && typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    this.emitStatus();
   }
 
   connect(boardId: string, scenarioId: ScenarioId): void {
@@ -151,20 +188,23 @@ export class LocalConversationRelaySimulator {
     this.emitStatus();
   }
 
-  private speakPhrase(phrase: string): void {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-      return;
+  private clearWatchdog(): void {
+    if (this.speechWatchdog) {
+      clearTimeout(this.speechWatchdog);
+      this.speechWatchdog = null;
     }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(phrase);
+  }
+
+  private speakPhrase(phrase: string): void {
+    this.stopSpeech();
     const rate =
       this.activePanicLevel >= 68
         ? 1.24
         : this.activePanicLevel >= 40
           ? 1.12
           : 1.0;
-    utterance.rate = rate;
-    utterance.pitch = this.activePanicLevel >= 68 ? 1.06 : 1.0;
+    const words = phrase.split(/\s+/).filter(Boolean).length;
+    const estDurationMs = Math.max(2500, Math.round((words * 420) / rate) + 1500);
 
     this.activeSpokenText = phrase;
     this.activeSpeechStartedAt = performance.now();
@@ -172,24 +212,79 @@ export class LocalConversationRelaySimulator {
     this.callerSpeaking = true;
     this.emitStatus();
 
-    utterance.onboundary = (ev) => {
-      if (typeof ev.charIndex === "number" && ev.charIndex > 0) {
-        this.activeCharIndex = Math.min(phrase.length, ev.charIndex);
-      }
-    };
-    utterance.onend = () => {
+    this.speechWatchdog = setTimeout(() => {
+      this.speechQueue = [];
+      this.currentUtterance = null;
       this.callerSpeaking = false;
       this.activeSpokenText = "";
       this.activeCharIndex = 0;
       this.emitStatus();
+    }, estDurationMs);
+
+    if (
+      this.muted ||
+      typeof window === "undefined" ||
+      !("speechSynthesis" in window)
+    ) {
+      return;
+    }
+
+    this.speechQueue = splitSentences(phrase);
+    this.speakNextChunk(rate);
+  }
+
+  private speakNextChunk(rate: number): void {
+    if (
+      this.muted ||
+      typeof window === "undefined" ||
+      !("speechSynthesis" in window)
+    ) {
+      return;
+    }
+    const nextChunk = this.speechQueue.shift();
+    if (!nextChunk) {
+      this.clearWatchdog();
+      this.currentUtterance = null;
+      this.callerSpeaking = false;
+      this.activeSpokenText = "";
+      this.activeCharIndex = 0;
+      this.emitStatus();
+      return;
+    }
+
+    const utterance = new SpeechSynthesisUtterance(nextChunk);
+    const preferredVoice = pickEnglishVoice();
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+    }
+    utterance.rate = rate;
+    utterance.pitch = this.activePanicLevel >= 68 ? 1.06 : 1.0;
+
+    const chunkStartIdx = this.activeSpokenText.indexOf(nextChunk);
+    utterance.onboundary = (ev) => {
+      if (typeof ev.charIndex === "number" && chunkStartIdx >= 0) {
+        this.activeCharIndex = Math.min(
+          this.activeSpokenText.length,
+          chunkStartIdx + ev.charIndex
+        );
+      }
+    };
+    utterance.onend = () => {
+      if (this.currentUtterance !== utterance) return;
+      this.speakNextChunk(rate);
     };
     utterance.onerror = () => {
+      if (this.currentUtterance !== utterance) return;
+      this.clearWatchdog();
+      this.speechQueue = [];
+      this.currentUtterance = null;
       this.callerSpeaking = false;
       this.activeSpokenText = "";
       this.activeCharIndex = 0;
       this.emitStatus();
     };
 
+    this.currentUtterance = utterance;
     window.speechSynthesis.speak(utterance);
   }
 
@@ -217,6 +312,9 @@ export class LocalConversationRelaySimulator {
   }
 
   private stopSpeech(): void {
+    this.clearWatchdog();
+    this.speechQueue = [];
+    this.currentUtterance = null;
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
     }
@@ -259,12 +357,73 @@ export class LocalConversationRelaySimulator {
   }
 
   sendDtmf(digit: string): void {
-    playDtmfTone(digit);
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    playDtmfTone(digit);
     this.send({
       type: "dtmf",
       digit
     });
+  }
+
+  startPtt(): void {
+    if (this.callerSpeaking || this.textBuffer.length > 0) {
+      this.bargeIn();
+    }
+    if (this.micListening) return;
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+
+    const recognition = new Ctor();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = "en-US";
+    this.pttTranscript = "";
+    this.pttMode = true;
+
+    recognition.onstart = () => {
+      this.micListening = true;
+      this.emitStatus();
+    };
+    recognition.onresult = (event) => {
+      const chunks: string[] = [];
+      for (let i = 0; i < event.results.length; i++) {
+        const res = event.results[i];
+        const part = res?.[0]?.transcript?.trim();
+        if (part) chunks.push(part);
+      }
+      this.pttTranscript = chunks.join(" ").trim();
+    };
+    recognition.onerror = () => {
+      this.pttMode = false;
+      this.micListening = false;
+      this.emitStatus();
+    };
+    recognition.onend = () => {
+      const captured = this.pttTranscript.trim();
+      const wasPtt = this.pttMode;
+      this.pttMode = false;
+      this.pttTranscript = "";
+      this.micListening = false;
+      this.recognition = null;
+      this.emitStatus();
+      if (wasPtt && captured.length > 0) {
+        this.sendDispatcherUtterance(captured);
+      }
+    };
+
+    this.recognition = recognition;
+    recognition.start();
+  }
+
+  stopPtt(): void {
+    if (this.recognition) {
+      try {
+        this.recognition.stop();
+      } catch {
+        this.micListening = false;
+        this.emitStatus();
+      }
+    }
   }
 
   toggleMic(): void {
@@ -272,50 +431,12 @@ export class LocalConversationRelaySimulator {
       this.stopMic();
       return;
     }
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) return;
-
-    const recognition = new Ctor();
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.lang = "en-US";
-
-    recognition.onstart = () => {
-      this.micListening = true;
-      this.emitStatus();
-    };
-    recognition.onspeechstart = () => {
-      if (this.callerSpeaking) {
-        this.bargeIn();
-      }
-    };
-    recognition.onresult = (event) => {
-      const lastIdx = event.results.length - 1;
-      const result = event.results[lastIdx];
-      if (!result) return;
-      const transcript = result[0]?.transcript?.trim() ?? "";
-      if (!transcript) return;
-      if (this.callerSpeaking) {
-        this.bargeIn();
-      }
-      if (result.isFinal) {
-        this.sendDispatcherUtterance(transcript);
-      }
-    };
-    recognition.onerror = () => {
-      this.micListening = false;
-      this.emitStatus();
-    };
-    recognition.onend = () => {
-      this.micListening = false;
-      this.emitStatus();
-    };
-
-    this.recognition = recognition;
-    recognition.start();
+    this.startPtt();
   }
 
   stopMic(): void {
+    this.pttMode = false;
+    this.pttTranscript = "";
     if (this.recognition) {
       try {
         this.recognition.stop();

@@ -1,0 +1,122 @@
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import net from "node:net";
+import { expect, test } from "@playwright/test";
+
+function getFreePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, "127.0.0.1", () => {
+      const addr = srv.address();
+      if (!addr || typeof addr === "string") {
+        reject(new Error("Port allocation failed"));
+        return;
+      }
+      const p = addr.port;
+      srv.close((err) => (err ? reject(err) : resolve(p)));
+    });
+  });
+}
+
+async function waitForWrangler(baseUrl: string, timeoutMs = 30_000) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const res = await fetch(`${baseUrl}/api/config/status`);
+      if (res.ok) return;
+    } catch {
+      // Retry until ready
+    }
+    await new Promise((r) => setTimeout(r, 350));
+  }
+  throw new Error(`wrangler dev not ready within ${timeoutMs}ms`);
+}
+
+function killTree(child: ChildProcess | null) {
+  if (!child?.pid) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
+      stdio: "ignore"
+    });
+  } else {
+    child.kill("SIGKILL");
+  }
+}
+
+test.describe("live simulator keyboard and dispatch flow", () => {
+  let wrangler: ChildProcess | null = null;
+  let persistDir = "";
+  let baseUrl = "";
+
+  test.beforeAll(async () => {
+    const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
+    const build = spawnSync(npxCmd, ["vite", "build"], {
+      stdio: "inherit",
+      shell: process.platform === "win32"
+    });
+    expect(build.status).toBe(0);
+
+    persistDir = mkdtempSync(join(tmpdir(), "htl-pw-"));
+    const port = await getFreePort();
+    baseUrl = `http://127.0.0.1:${port}`;
+    wrangler = spawn(
+      npxCmd,
+      [
+        "wrangler",
+        "dev",
+        "--ip",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--persist-to",
+        persistDir
+      ],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        shell: process.platform === "win32"
+      }
+    );
+    await waitForWrangler(baseUrl);
+  });
+
+  test.afterAll(() => {
+    killTree(wrangler);
+    if (persistDir) {
+      rmSync(persistDir, { recursive: true, force: true });
+    }
+  });
+
+  test("Space answers, Space cuts in with [data-mark=cut], 1 dispatches, and typing 1 in directive does not", async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto(baseUrl, { waitUntil: "networkidle" });
+    await page.waitForSelector('[data-link="linked"]');
+
+    // Press Space in IDLE -> Answer line -> waits for active caller opening row
+    await page.keyboard.press("Space");
+    await page.waitForSelector('[data-row="caller"]', { timeout: 8000 });
+
+    // Wait briefly so caller speech timer/state is live, then Space -> Cut in
+    await page.waitForTimeout(350);
+    await page.keyboard.press("Space");
+    await page.waitForSelector('[data-mark="cut"]', { timeout: 3000 });
+
+    // Typing "1" inside focused input must NOT dispatch unit
+    const input = page.locator("#directive-line-input");
+    await input.focus();
+    await page.keyboard.type("1");
+    await expect(
+      page.locator('[data-unit="E-14"][data-state="standby"]')
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Pressing "1" outside input dispatches E-14 into held state (location unverified)
+    await page.keyboard.press("1");
+    await expect(
+      page.locator('[data-unit="E-14"][data-state="held"]')
+    ).toBeVisible({ timeout: 5000 });
+  });
+});

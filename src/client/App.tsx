@@ -1,26 +1,46 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowClockwise, Headset, Shield } from "@phosphor-icons/react";
-import type {
-  BoardOutboundMessage,
-  ConfigStatusResponse,
-  ScenarioId,
-  SessionSnapshot
-} from "../shared/protocol";
-import { CadMap } from "./components/CadMap";
-import { DebriefPanel } from "./components/DebriefPanel";
-import { TelephonyDeck, type ChannelTab } from "./components/TelephonyDeck";
-import { TranscriptPane } from "./components/TranscriptPane";
-import { playDtmfTone } from "./lib/audio";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import type { ScenarioId, SessionSnapshot } from "../shared/protocol";
+import { useCallClock } from "./hooks/useCallClock";
+import { useHotkeys } from "./hooks/useHotkeys";
 import {
   LocalConversationRelaySimulator,
   type SimulatorStatus
 } from "./lib/simulator-relay";
+import { useBoardSocket } from "./net/boardSocket";
+import {
+  sendWebRtcDigit,
+  startTwilioWebRtcCall,
+  triggerTwilioOutbound,
+  type VoiceCallLike,
+  type VoiceDeviceLike
+} from "./net/channels";
+import {
+  deriveCaps,
+  deriveDistress,
+  deriveIntake,
+  deriveLogRows,
+  deriveNextAction,
+  derivePhase,
+  deriveTape,
+  deriveUnitKeys
+} from "./state/derive";
+import { ActiveDesk } from "./ui/ActiveDesk";
+import { Console } from "./ui/Console";
+import { IntakeStrip } from "./ui/IntakeStrip";
+import { LineQueue, type IdleChannelMode } from "./ui/LineQueue";
+import { CadMap } from "./ui/Map";
+import { ReviewSheet } from "./ui/ReviewSheet";
+import { SignalTape } from "./ui/SignalTape";
+
+const LazyFixtureSheet = import.meta.env.DEV
+  ? lazy(() => import("./dev/FixtureSheet"))
+  : null;
 
 const FALLBACK_SNAPSHOT: SessionSnapshot = {
   boardId: "local-init-pending",
   linkCode: "000000",
   scenarioId: "grease-fire-oak",
-  scenarioCode: "10-70 ALFA",
+  scenarioCode: "Kitchen fire",
   scenarioTitle: "Apartment Kitchen Grease Fire",
   callerName: "Devon Kowalski",
   status: "IDLE",
@@ -72,7 +92,7 @@ const FALLBACK_SNAPSHOT: SessionSnapshot = {
   debrief: null,
   activeCallerTurnId: null,
   incidentLabel: "418 Oak St · Apt 4B",
-  locationHint: "North Oak Sector",
+  locationHint: "North Oak Corridor",
   incidentPoint: { x: 610, y: 245 },
   completionReason: null
 };
@@ -83,172 +103,117 @@ const SCENARIO_ORDER: ScenarioId[] = [
   "lost-child-redwood"
 ];
 
-interface VoiceCallLike {
-  sendDigits?: (digits: string) => void;
-  disconnect?: () => void;
-  on?: (event: string, cb: () => void) => void;
-}
+function LiveConsole() {
+  const simRef = useRef<LocalConversationRelaySimulator | null>(null);
+  const webrtcDeviceRef = useRef<VoiceDeviceLike | null>(null);
+  const webrtcCallRef = useRef<VoiceCallLike | null>(null);
 
-interface VoiceDeviceLike {
-  connect: (options?: { params?: Record<string, string> }) => Promise<VoiceCallLike>;
-  destroy: () => void;
-}
-
-export function App() {
-  const [config, setConfig] = useState<ConfigStatusResponse | null>(null);
-  const [snapshot, setSnapshot] = useState<SessionSnapshot>(FALLBACK_SNAPSHOT);
-  const [channelTab, setChannelTab] = useState<ChannelTab>("sim");
+  const [idleMode, setIdleMode] = useState<IdleChannelMode>("sim");
   const [channelMessage, setChannelMessage] = useState<string | null>(null);
-  const [liveCallerTurn, setLiveCallerTurn] = useState<{
-    turnId: string;
-    text: string;
-  } | null>(null);
+  const [webrtcBusy, setWebrtcBusy] = useState(false);
   const [simStatus, setSimStatus] = useState<SimulatorStatus>({
     connected: false,
     callerSpeaking: false,
     ttsSupported: true,
     sttSupported: false,
-    micListening: false
+    micListening: false,
+    muted: false
   });
-  const [webrtcActive, setWebrtcActive] = useState(false);
-  const [webrtcBusy, setWebrtcBusy] = useState(false);
 
-  const boardWsRef = useRef<WebSocket | null>(null);
-  const simRef = useRef<LocalConversationRelaySimulator | null>(null);
-  const webrtcDeviceRef = useRef<VoiceDeviceLike | null>(null);
-  const webrtcCallRef = useRef<VoiceCallLike | null>(null);
-
-  const connectBoardSocket = useCallback((boardId: string) => {
-    if (boardWsRef.current) {
-      boardWsRef.current.close();
-      boardWsRef.current = null;
-    }
-
-    const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-    const ws = new WebSocket(
-      `${protocol}//${window.location.host}/ws/board?boardId=${encodeURIComponent(
-        boardId
-      )}`
-    );
-    boardWsRef.current = ws;
-
-    ws.onmessage = (event) => {
-      if (typeof event.data !== "string") return;
-      let msg: BoardOutboundMessage;
-      try {
-        msg = JSON.parse(event.data) as BoardOutboundMessage;
-      } catch {
-        return;
-      }
-
-      if (msg.type === "snapshot") {
-        setSnapshot(msg.snapshot);
-        simRef.current?.setPanicLevel(msg.snapshot.panicLevel);
-        if (msg.snapshot.status !== "ACTIVE") {
-          setLiveCallerTurn(null);
-        }
-      } else if (msg.type === "caller_speech") {
-        simRef.current?.setPanicLevel(msg.panicLevel);
-        setLiveCallerTurn(
-          msg.done ? null : { turnId: msg.turnId, text: msg.text }
-        );
-      } else if (msg.type === "error") {
-        setChannelMessage(msg.message);
-      }
-    };
-  }, []);
+  const {
+    config,
+    snapshot,
+    linkState,
+    liveCallerTurn,
+    boardError,
+    clearBoardError,
+    sendCommand,
+    clearLiveCallerTurn
+  } = useBoardSocket(FALLBACK_SNAPSHOT, (panicLevel) => {
+    simRef.current?.setPanicLevel(panicLevel);
+  });
 
   useEffect(() => {
-    simRef.current = new LocalConversationRelaySimulator(
+    const sim = new LocalConversationRelaySimulator(
       (nextStatus) => setSimStatus(nextStatus),
-      () => setLiveCallerTurn(null)
+      () => clearLiveCallerTurn()
     );
-
-    let cancelled = false;
-    async function bootstrap() {
-      try {
-        const [cfgRes, sessionRes] = await Promise.all([
-          fetch("/api/config/status"),
-          fetch("/api/session", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ scenarioId: "grease-fire-oak", mode: "sim" })
-          })
-        ]);
-        if (cancelled) return;
-        if (cfgRes.ok) {
-          setConfig((await cfgRes.json()) as ConfigStatusResponse);
-        }
-        if (sessionRes.ok) {
-          const data = (await sessionRes.json()) as {
-            snapshot: SessionSnapshot;
-          };
-          setSnapshot(data.snapshot);
-          connectBoardSocket(data.snapshot.boardId);
-        }
-      } catch {
-        setChannelMessage("Unable to reach dispatch worker backend.");
-      }
-    }
-
-    void bootstrap();
+    simRef.current = sim;
 
     return () => {
-      cancelled = true;
-      simRef.current?.disconnect(false);
-      boardWsRef.current?.close();
+      sim.disconnect(false);
+      webrtcCallRef.current?.disconnect?.();
       webrtcDeviceRef.current?.destroy();
     };
-  }, [connectBoardSocket]);
+  }, [clearLiveCallerTurn]);
 
-  function sendBoardCommand(payload: object) {
-    const ws = boardWsRef.current;
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify(payload));
-    }
-  }
+  const clock = useCallClock(snapshot);
+  const phase = derivePhase(snapshot);
+  const caps = deriveCaps(snapshot.mode, simStatus.sttSupported);
+  const scenarios = config?.scenarios ?? [];
+
+  const callerSpeaking =
+    snapshot.mode === "sim"
+      ? simStatus.callerSpeaking || liveCallerTurn !== null
+      : clock.isRemoteSpeaking || liveCallerTurn !== null;
+
+  const nextAction = deriveNextAction(snapshot, scenarios, callerSpeaking);
+  const activeIssue = nextAction?.isCaution ? nextAction.issue : null;
+  const intakeSlots = deriveIntake(snapshot, activeIssue);
+  const logRows = deriveLogRows(snapshot, liveCallerTurn);
+  const tape = deriveTape(snapshot, clock.displayElapsedMs);
+  const unitKeys = deriveUnitKeys(snapshot, activeIssue, scenarios);
+  const distress = deriveDistress(snapshot.panicLevel);
 
   function handleSelectScenario(id: ScenarioId) {
     setChannelMessage(null);
-    sendBoardCommand({ type: "select_scenario", scenarioId: id });
+    clearBoardError();
+    sendCommand({ type: "select_scenario", scenarioId: id });
   }
 
-  function handleReset(nextScenario?: ScenarioId) {
+  function handleAnswerSim() {
     setChannelMessage(null);
-    simRef.current?.disconnect(false);
-    setLiveCallerTurn(null);
-    sendBoardCommand({
-      type: "reset",
-      scenarioId: nextScenario ?? snapshot.scenarioId
-    });
-  }
-
-  function handleStartSim() {
-    setChannelMessage(null);
+    clearBoardError();
     simRef.current?.connect(snapshot.boardId, snapshot.scenarioId);
   }
 
   function handleEndCall() {
     simRef.current?.disconnect(true);
-    sendBoardCommand({ type: "end_call" });
+    webrtcCallRef.current?.disconnect?.();
+    webrtcDeviceRef.current?.destroy();
+    webrtcCallRef.current = null;
+    webrtcDeviceRef.current = null;
+    sendCommand({ type: "end_call" });
   }
 
-  function handleBargeIn() {
+  function handleManualBargeIn() {
+    if (!caps.manualCutIn) return;
     simRef.current?.bargeIn();
   }
 
-  function handleToggleMic() {
-    simRef.current?.toggleMic();
+  function handleStartPtt() {
+    if (!caps.pushToTalk) return;
+    simRef.current?.startPtt();
+  }
+
+  function handleStopPtt() {
+    if (!caps.pushToTalk) return;
+    simRef.current?.stopPtt();
+  }
+
+  function handleToggleMute() {
+    simRef.current?.setMuted(!simStatus.muted);
   }
 
   function handleSendUtterance(text: string) {
+    if (!caps.textInput) return;
     simRef.current?.sendDispatcherUtterance(text);
   }
 
-  function handleSendDtmf(digit: string) {
-    if (webrtcActive && webrtcCallRef.current?.sendDigits) {
-      playDtmfTone(digit);
-      webrtcCallRef.current.sendDigits(digit);
+  function handleDispatchDigit(digit: string) {
+    if (!caps.boardDtmf) return;
+    if (snapshot.mode === "webrtc" && webrtcCallRef.current) {
+      sendWebRtcDigit(webrtcCallRef.current, digit);
       return;
     }
     simRef.current?.sendDtmf(digit);
@@ -256,165 +221,152 @@ export function App() {
 
   async function handleStartWebRtc(accessCode: string) {
     setChannelMessage(null);
+    clearBoardError();
     setWebrtcBusy(true);
     try {
-      const res = await fetch("/api/twilio/token", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          accessCode,
-          boardId: snapshot.boardId
-        })
+      const { device, call } = await startTwilioWebRtcCall({
+        accessCode,
+        boardId: snapshot.boardId,
+        scenarioId: snapshot.scenarioId,
+        onDisconnected: () => {
+          webrtcCallRef.current = null;
+          webrtcDeviceRef.current = null;
+        },
+        onError: (msg) => setChannelMessage(msg)
       });
-      const data = (await res.json()) as { token?: string; error?: string };
-      if (!res.ok || !data.token) {
-        setChannelMessage(data.error || "Unable to mint WebRTC Voice token.");
-        return;
-      }
-
-      const sdk = await import("@twilio/voice-sdk");
-      const device = new sdk.Device(data.token, {
-        logLevel: 1
-      }) as unknown as VoiceDeviceLike;
       webrtcDeviceRef.current = device;
-
-      const call = await device.connect({
-        params: {
-          boardId: snapshot.boardId,
-          scenarioId: snapshot.scenarioId,
-          mode: "webrtc"
-        }
-      });
       webrtcCallRef.current = call;
-      setWebrtcActive(true);
-      call.on?.("disconnect", () => {
-        setWebrtcActive(false);
-        webrtcCallRef.current = null;
-      });
-    } catch {
-      setChannelMessage("Browser call connection failed.");
+    } catch (err) {
+      setChannelMessage(
+        err instanceof Error ? err.message : "Browser call connection failed."
+      );
     } finally {
       setWebrtcBusy(false);
     }
   }
 
-  function handleStopWebRtc() {
-    webrtcCallRef.current?.disconnect?.();
-    webrtcDeviceRef.current?.destroy();
-    webrtcCallRef.current = null;
-    webrtcDeviceRef.current = null;
-    setWebrtcActive(false);
-  }
-
   async function handleTriggerOutbound(accessCode: string, phone: string) {
     setChannelMessage(null);
-    const res = await fetch("/api/twilio/outbound", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    clearBoardError();
+    try {
+      const res = await triggerTwilioOutbound({
         accessCode,
         phoneNumber: phone,
         boardId: snapshot.boardId,
         scenarioId: snapshot.scenarioId
-      })
-    });
-    const data = (await res.json()) as { callSid?: string; error?: string };
-    if (!res.ok) {
-      setChannelMessage(data.error || "Outbound trigger rejected.");
-      return;
+      });
+      setChannelMessage(`Outbound call initiated (${res.callSid ?? "queued"}).`);
+    } catch (err) {
+      setChannelMessage(
+        err instanceof Error ? err.message : "Outbound trigger rejected."
+      );
     }
-    setChannelMessage(`Outbound call initiated (${data.callSid ?? "queued"}).`);
   }
 
-  function handleReplayNext() {
+  function handleResetTo(scenarioId: ScenarioId) {
+    setChannelMessage(null);
+    clearBoardError();
+    simRef.current?.disconnect(false);
+    clearLiveCallerTurn();
+    sendCommand({ type: "reset", scenarioId });
+  }
+
+  function handleNextScenario() {
     const idx = SCENARIO_ORDER.indexOf(snapshot.scenarioId);
     const nextScenario =
       SCENARIO_ORDER[(idx + 1) % SCENARIO_ORDER.length] ?? "grease-fire-oak";
-    handleReset(nextScenario);
+    handleResetTo(nextScenario);
   }
 
+  useHotkeys({
+    phase,
+    caps,
+    callerSpeaking,
+    onAnswerIdle: () => {
+      if (idleMode === "sim") {
+        handleAnswerSim();
+      }
+    },
+    onStartPtt: handleStartPtt,
+    onStopPtt: handleStopPtt,
+    onManualBargeIn: handleManualBargeIn,
+    onDispatchDigit: handleDispatchDigit
+  });
+
+  const combinedError = channelMessage ?? boardError;
+
+  const rightPane =
+    phase === "IDLE" ? (
+      <LineQueue
+        config={config}
+        snapshot={snapshot}
+        selectedMode={idleMode}
+        onSelectMode={setIdleMode}
+        onSelectScenario={handleSelectScenario}
+        onAnswerSim={handleAnswerSim}
+        onStartWebRtc={handleStartWebRtc}
+        onTriggerOutbound={handleTriggerOutbound}
+        webrtcBusy={webrtcBusy}
+        errorMessage={combinedError}
+      />
+    ) : phase === "ACTIVE" && nextAction ? (
+      <ActiveDesk
+        snapshot={snapshot}
+        scenarios={scenarios}
+        clockLabel={clock.displayLabel}
+        callerSpeaking={callerSpeaking}
+        micListening={simStatus.micListening}
+        muted={simStatus.muted}
+        caps={caps}
+        distress={distress}
+        logRows={logRows}
+        nextAction={nextAction}
+        unitKeys={unitKeys}
+        onToggleMute={handleToggleMute}
+        onManualBargeIn={handleManualBargeIn}
+        onStartPtt={handleStartPtt}
+        onStopPtt={handleStopPtt}
+        onSendUtterance={handleSendUtterance}
+        onDispatchDigit={handleDispatchDigit}
+        onEndCall={handleEndCall}
+        channelMessage={combinedError}
+      />
+    ) : (
+      <ReviewSheet
+        snapshot={snapshot}
+        logRows={logRows}
+        onRetry={() => handleResetTo(snapshot.scenarioId)}
+        onNextScenario={handleNextScenario}
+      />
+    );
+
   return (
-    <div className="min-h-[100dvh] bg-[#0b0f14] text-slate-100">
-      <header className="border-b border-[#1f2b38] bg-[#10161e]">
-        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded border border-amber-500/50 bg-amber-500/15 text-amber-400">
-              <Headset className="h-4 w-4" weight="bold" />
-            </div>
-            <div>
-              <h1 className="text-sm font-bold tracking-tight text-slate-100">
-                Hold the Line
-              </h1>
-              <p className="font-mono text-[11px] tracking-wider text-slate-300 uppercase">
-                Twilio ConversationRelay · Reverse 911 Call-Control Simulator
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 font-mono text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded border border-[#243242] bg-[#0b0f14] px-2.5 py-1 text-slate-200">
-              <Shield className="h-3.5 w-3.5 text-amber-400" weight="bold" />
-              BOARD CODE {snapshot.linkCode}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleReset()}
-              className="inline-flex items-center gap-1.5 rounded border border-[#2a3949] bg-[#141d27] px-2.5 py-1 text-slate-200 transition hover:border-amber-500/60 hover:text-amber-200 active:scale-[0.98]"
-            >
-              <ArrowClockwise className="h-3.5 w-3.5" weight="bold" />
-              <span>Reset</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto flex max-w-[1400px] flex-col gap-4 px-4 py-4">
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          <div className="lg:col-span-7">
-            <CadMap
-              snapshot={snapshot}
-              callerSpeaking={
-                simStatus.callerSpeaking || liveCallerTurn !== null
-              }
-            />
-          </div>
-
-          <div className="flex flex-col gap-4 lg:col-span-5">
-            <TelephonyDeck
-              config={config}
-              snapshot={snapshot}
-              simStatus={simStatus}
-              channelTab={channelTab}
-              onChannelTabChange={setChannelTab}
-              onSelectScenario={handleSelectScenario}
-              onStartSim={handleStartSim}
-              onEndCall={handleEndCall}
-              onBargeIn={handleBargeIn}
-              onToggleMic={handleToggleMic}
-              onSendUtterance={handleSendUtterance}
-              onSendDtmf={handleSendDtmf}
-              webrtcActive={webrtcActive}
-              webrtcBusy={webrtcBusy}
-              onStartWebRtc={handleStartWebRtc}
-              onStopWebRtc={handleStopWebRtc}
-              onTriggerOutbound={handleTriggerOutbound}
-              channelMessage={channelMessage}
-            />
-
-            <TranscriptPane
-              entries={snapshot.transcript}
-              liveCallerTurn={liveCallerTurn}
-            />
-          </div>
-        </div>
-
-        {snapshot.debrief && (
-          <DebriefPanel
-            debrief={snapshot.debrief}
-            onReplayNext={handleReplayNext}
-          />
-        )}
-      </main>
-    </div>
+    <Console
+      phase={phase}
+      mode={snapshot.mode}
+      linkState={linkState}
+      leftTop={<CadMap snapshot={snapshot} activeIssue={activeIssue} />}
+      leftBottom={<IntakeStrip phase={phase} slots={intakeSlots} />}
+      rightPane={rightPane}
+      bottomTape={<SignalTape phase={phase} tape={tape} />}
+    />
   );
+}
+
+export function App() {
+  const isFixtureMode =
+    import.meta.env.DEV &&
+    typeof window !== "undefined" &&
+    window.location.hash.startsWith("#fixtures") &&
+    LazyFixtureSheet !== null;
+
+  if (isFixtureMode && LazyFixtureSheet) {
+    return (
+      <Suspense fallback={<div className="h-[100dvh] bg-plane-0" />}>
+        <LazyFixtureSheet />
+      </Suspense>
+    );
+  }
+
+  return <LiveConsole />;
 }
