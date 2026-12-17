@@ -28,6 +28,7 @@ const VIEWPORTS: Array<{
   deviceScaleFactor: number;
 }> = [
   { label: "1366x768", width: 1366, height: 768, deviceScaleFactor: 1.25 },
+  { label: "1440x900", width: 1440, height: 900, deviceScaleFactor: 1 },
   { label: "1920x1080", width: 1920, height: 1080, deviceScaleFactor: 1 }
 ];
 
@@ -234,6 +235,108 @@ for (const vp of VIEWPORTS) {
     }
   });
 }
+
+test.describe("mobile responsive layout @ 390x844", () => {
+  const MOBILE_FIXTURES = [
+    "idle",
+    "idle-phone",
+    "idle-browser",
+    "active-enroute",
+    "pstn-active",
+    "completed-full"
+  ];
+
+  test.use({
+    viewport: { width: 390, height: 844 },
+    deviceScaleFactor: 1
+  });
+
+  for (const fixtureName of MOBILE_FIXTURES) {
+    test(`renders ${fixtureName} cleanly on 390x844 without clipping or console errors`, async ({
+      page
+    }) => {
+      const consoleErrors: string[] = [];
+      page.on("console", (msg) => {
+        if (msg.type() === "error") consoleErrors.push(msg.text());
+      });
+      page.on("pageerror", (err) => consoleErrors.push(err.message));
+
+      await page.goto(`/#fixtures=${fixtureName}`, {
+        waitUntil: "networkidle"
+      });
+      await page.evaluate(() => document.fonts.ready);
+      await page.waitForSelector("header");
+
+      const metrics = await page.evaluate(() => {
+        const doc = document.scrollingElement;
+        const header = document.querySelector("header");
+        const desk = document.querySelector(
+          '[aria-label="Voice Call-Control Desk"]'
+        );
+        const voiceLog = document.querySelector(
+          '[aria-label="Time-coded continuous voice log"]'
+        );
+        const tinyTexts: string[] = [];
+        const walker = document.createTreeWalker(
+          document.body,
+          NodeFilter.SHOW_TEXT
+        );
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (!node.textContent?.trim()) continue;
+          const el = node.parentElement;
+          if (!el || el.closest("svg")) continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 || rect.height === 0) continue;
+          const size = Number.parseFloat(getComputedStyle(el).fontSize);
+          if (size < 11.9) {
+            tinyTexts.push(`${el.tagName}:${size}:${node.textContent.trim()}`);
+          }
+        }
+        const brokenHairlines: number[] = [];
+        document.querySelectorAll("[data-hairline]").forEach((el, idx) => {
+          const rect = el.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) {
+            brokenHairlines.push(idx);
+          }
+        });
+        return {
+          scrollWidth: doc?.scrollWidth ?? 0,
+          innerWidth: window.innerWidth,
+          headerScrollWidth: header?.scrollWidth ?? 0,
+          headerClientWidth: header?.clientWidth ?? 0,
+          deskScrollHeight: desk?.scrollHeight ?? 0,
+          deskClientHeight: desk?.clientHeight ?? 0,
+          voiceLogHeight: voiceLog
+            ? Math.round(voiceLog.getBoundingClientRect().height)
+            : null,
+          tinyTexts,
+          brokenHairlines
+        };
+      });
+
+      expect(consoleErrors).toEqual([]);
+      expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.innerWidth);
+      expect(metrics.headerScrollWidth).toBeLessThanOrEqual(
+        metrics.headerClientWidth + 1
+      );
+      expect(metrics.tinyTexts).toEqual([]);
+      expect(metrics.brokenHairlines).toEqual([]);
+
+      if (fixtureName === "active-enroute" || fixtureName === "pstn-active") {
+        expect(metrics.voiceLogHeight).not.toBeNull();
+        expect(metrics.voiceLogHeight ?? 0).toBeGreaterThanOrEqual(200);
+        expect(metrics.deskScrollHeight).toBeLessThanOrEqual(
+          metrics.deskClientHeight + 1
+        );
+      }
+
+      await page.screenshot({
+        path: join(CONTACT_SHEET_DIR, `${fixtureName}_390x844.png`)
+      });
+    });
+  }
+});
 
 test.describe("prefers-reduced-motion compliance", () => {
   test.use({

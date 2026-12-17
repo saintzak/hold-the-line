@@ -45,7 +45,7 @@ export function VoiceLog({ rows, callerSpeaking }: VoiceLogProps) {
       ref={scrollRef}
       onScroll={handleScroll}
       aria-label="Time-coded continuous voice log"
-      className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-5 py-3"
+      className="flex min-h-[240px] max-h-[380px] flex-1 flex-col gap-2.5 overflow-y-auto px-4 py-3 lg:min-h-0 lg:max-h-none lg:px-5"
     >
       {rows.length === 0 ? (
         <div className="my-auto text-center text-sm text-ink-3">

@@ -18,9 +18,9 @@ export function UnitKeys({ keys, caps, onDispatchDigit }: UnitKeysProps) {
   return (
     <div
       data-hairline
-      className="flex min-h-[82px] flex-col justify-center border-t border-hairline bg-plane-1 px-5 py-2.5"
+      className="flex min-h-[82px] flex-col justify-center border-t border-hairline bg-plane-1 px-4 py-2.5 lg:px-5"
     >
-      <div className="grid grid-cols-4 gap-2.5">
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {keys.map((key) => {
           const isCaution = key.tone === "caution";
           const isHeld = key.state === "held";

@@ -224,41 +224,85 @@ export function LineQueue({
             data-hairline
             className="flex flex-col gap-3 border border-hairline bg-plane-2 p-4"
           >
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-ink-2">
-                {config?.phoneNumberDisplay
-                  ? `Dial ${config.phoneNumberDisplay}`
-                  : "Twilio Phone Line"}
-              </span>
-              <span className="font-mono text-xs text-ink-3">
-                {config?.pstnConfigured ? "READY" : "UNCONFIGURED"}
-              </span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="text-xs text-ink-3">Board link code</div>
-                <div className="mt-0.5 font-mono text-[28px] leading-tight font-semibold tracking-wider text-ink-1 tabular-nums">
-                  {formatGroupedCode(snapshot.linkCode)}
+            {config?.killSwitchActive ? (
+              <div className="flex flex-col gap-2.5 py-0.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-ink-1">
+                    Twilio Phone Line
+                  </span>
+                  <span className="font-mono text-xs text-caution">PAUSED</span>
                 </div>
+                <p className="text-xs text-ink-3">
+                  Live phone line is temporarily paused. Switch to Simulator to
+                  run all 3 scenarios immediately.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSelectMode("sim")}
+                  className="inline-flex h-10 w-full items-center justify-center rounded-[4px] bg-ink-1 px-4 text-xs font-semibold text-plane-0 transition hover:bg-white"
+                >
+                  Switch to Simulator
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={handleCopyCode}
-                className="inline-flex h-10 items-center gap-1.5 rounded-[4px] border border-hairline bg-plane-1 px-3 text-xs font-medium text-ink-1 transition hover:border-hairline-strong"
-              >
-                {copiedCode ? (
-                  <Check className="h-3.5 w-3.5 text-ink-1" weight="bold" />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" weight="bold" />
-                )}
-                <span>{copiedCode ? "Copied" : "Copy"}</span>
-              </button>
-            </div>
+            ) : !config?.pstnConfigured ? (
+              <div className="flex flex-col gap-2.5 py-0.5">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-ink-1">
+                    Twilio Phone Line
+                  </span>
+                  <span className="font-mono text-xs text-ink-3">
+                    UNCONFIGURED
+                  </span>
+                </div>
+                <p className="text-xs text-ink-3">
+                  Live phone dialing is not configured on this deployment. Switch
+                  to Simulator to run all 3 scenarios in your browser.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSelectMode("sim")}
+                  className="inline-flex h-10 w-full items-center justify-center rounded-[4px] bg-ink-1 px-4 text-xs font-semibold text-plane-0 transition hover:bg-white"
+                >
+                  Switch to Simulator
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-medium text-ink-2">
+                    {config?.phoneNumberDisplay
+                      ? `Dial ${config.phoneNumberDisplay}`
+                      : "Twilio Phone Line"}
+                  </span>
+                  <span className="font-mono text-xs text-ink-3">READY</span>
+                </div>
 
-            <div className="text-xs text-ink-3">
-              Enter the 6-digit code when prompted on your phone call.
-            </div>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs text-ink-3">Board link code</div>
+                    <div className="mt-0.5 font-mono text-[28px] leading-tight font-semibold tracking-wider text-ink-1 tabular-nums">
+                      {formatGroupedCode(snapshot.linkCode)}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyCode}
+                    className="inline-flex h-10 items-center gap-1.5 rounded-[4px] border border-hairline bg-plane-1 px-3 text-xs font-medium text-ink-1 transition hover:border-hairline-strong"
+                  >
+                    {copiedCode ? (
+                      <Check className="h-3.5 w-3.5 text-ink-1" weight="bold" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" weight="bold" />
+                    )}
+                    <span>{copiedCode ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
+
+                <div className="text-xs text-ink-3">
+                  Enter the 6-digit code when prompted on your phone call.
+                </div>
+              </>
+            )}
           </div>
         )}
 
@@ -267,17 +311,30 @@ export function LineQueue({
             data-hairline
             className="flex flex-col gap-3 border border-hairline bg-plane-2 p-4"
           >
-            {!config?.webrtcConfigured ? (
-              <div className="flex flex-col gap-1.5 py-1">
+            {config?.killSwitchActive || !config?.webrtcConfigured ? (
+              <div className="flex flex-col gap-2.5 py-0.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-ink-1">Browser call</span>
-                  <span className="font-mono text-xs text-ink-3">
-                    UNCONFIGURED
+                  <span
+                    className={`font-mono text-xs ${
+                      config?.killSwitchActive ? "text-caution" : "text-ink-3"
+                    }`}
+                  >
+                    {config?.killSwitchActive ? "PAUSED" : "UNCONFIGURED"}
                   </span>
                 </div>
                 <p className="text-xs text-ink-3">
-                  Browser calling is not configured on this deployment.
+                  {config?.killSwitchActive
+                    ? "Live browser calling is temporarily paused. Switch to Simulator to run all 3 scenarios immediately."
+                    : "Browser calling is not configured on this deployment. Switch to Simulator to run all 3 scenarios in your browser."}
                 </p>
+                <button
+                  type="button"
+                  onClick={() => onSelectMode("sim")}
+                  className="inline-flex h-10 w-full items-center justify-center rounded-[4px] bg-ink-1 px-4 text-xs font-semibold text-plane-0 transition hover:bg-white"
+                >
+                  Switch to Simulator
+                </button>
               </div>
             ) : (
               <>

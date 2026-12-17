@@ -56,10 +56,10 @@ export function Console({
           : "bg-ink-4";
 
   return (
-    <div className="grid h-[100dvh] w-full grid-rows-[44px_minmax(0,1fr)_auto] overflow-hidden bg-plane-0 text-ink-1">
+    <div className="grid min-h-[100dvh] w-full grid-rows-[auto_minmax(0,1fr)_auto] bg-plane-0 text-ink-1 lg:h-[100dvh] lg:grid-rows-[44px_minmax(0,1fr)_auto] lg:overflow-hidden">
       <header
         data-hairline
-        className="flex h-11 min-h-[44px] items-center justify-between border-b border-hairline bg-plane-1 px-5"
+        className="flex min-h-[44px] flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-hairline bg-plane-1 px-4 py-1.5 lg:h-11 lg:flex-nowrap lg:px-5 lg:py-0"
       >
         <div className="flex items-center gap-3">
           <div className="flex h-7 w-7 items-center justify-center rounded-[4px] border border-hairline bg-plane-2 text-ink-1">
@@ -68,7 +68,7 @@ export function Console({
           <span className="text-[15px] font-semibold tracking-tight text-ink-1">
             Hold the Line
           </span>
-          <span className="rounded-[4px] border border-hairline bg-plane-2 px-2 py-0.5 font-mono text-xs tracking-wider text-ink-3 uppercase">
+          <span className="hidden rounded-[4px] border border-hairline bg-plane-2 px-2 py-0.5 font-mono text-xs tracking-wider text-ink-3 uppercase sm:inline-block">
             TRAINING SIMULATION
           </span>
         </div>
@@ -97,9 +97,9 @@ export function Console({
         <section
           data-hairline
           aria-label="CAD Dispatch Sector"
-          className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto] border-b border-hairline bg-plane-0 lg:col-span-7 lg:border-r lg:border-b-0"
+          className="grid min-h-0 grid-rows-[auto_auto] border-b border-hairline bg-plane-0 lg:col-span-7 lg:grid-rows-[minmax(0,1fr)_auto] lg:border-r lg:border-b-0"
         >
-          <div className="flex min-h-0 items-center justify-center overflow-hidden bg-plane-0">
+          <div className="flex min-h-0 aspect-[1000/620] items-center justify-center overflow-hidden bg-plane-0 lg:aspect-auto">
             {leftTop}
           </div>
           <div data-hairline className="border-t border-hairline bg-plane-1">
@@ -109,7 +109,7 @@ export function Console({
 
         <section
           aria-label="Voice Call-Control Desk"
-          className="flex min-h-0 flex-col overflow-hidden bg-plane-1 lg:col-span-5"
+          className="flex min-h-0 flex-col bg-plane-1 lg:col-span-5 lg:overflow-hidden"
         >
           {rightPane}
         </section>
