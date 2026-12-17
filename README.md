@@ -4,6 +4,11 @@ Emergency call-control training simulator built for the **Twilio Voice AI Hackat
 
 Instead of putting an AI behind a customer support hotline, **Hold the Line** puts the AI on the panicked caller side and puts you in the 911 dispatcher seat. You cut in mid-monologue (`interrupt`) to take command of the call, ask directly for verified facts, stop dangerous caller impulses, and silently route responders over **dual-channel DTMF tones** (`1` Fire, `2` EMS, `3` Patrol, `9` All) while watching units stage and arrive on a municipal CAD street map.
 
+## Live Demo
+
+- **Web Console & Simulator:** https://hold-the-line.hsk-radar-tu.workers.dev
+- Select the **Simulator** tab and click **Answer line** (or press `Space`) in your browser to run all 3 emergencies against Cloudflare Durable Objects and live Gemini dialogue.
+
 ## Overview
 
 - **Track:** Track 2: The Voice-First NPC
