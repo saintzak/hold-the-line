@@ -64,7 +64,7 @@ Open the URL printed by `portless` (for example `https://hold-the-line.localhost
 
 ### Optional Live Twilio & LLM Credentials
 
-Copy `.dev.vars.example` to `.dev.vars` (never commit `.dev.vars`) and populate `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `JUDGE_ACCESS_CODE` (`>= 16` characters), `CALLER_HASH_SALT`, and optionally `GROQ_API_KEY` / `GEMINI_API_KEY`. When LLM keys are omitted or exceed the `1,200ms` first-token timeout, the worker falls back automatically to its deterministic character dialogue engine.
+Copy `.dev.vars.example` to `.dev.vars` (never commit `.dev.vars`) and populate `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `JUDGE_ACCESS_CODE` (`>= 16` characters), `CALLER_HASH_SALT`, and optionally `GROQ_API_KEY` / `GEMINI_API_KEY`. When LLM keys are omitted or exceed the first-token timeout, the worker falls back automatically to its deterministic character dialogue engine.
 
 ## Verification
 

@@ -22,6 +22,7 @@ export function normalizeForSpeech(text: string): string {
     .replace(/\[[^\]\n]{1,40}\]/g, " ")
     .replace(/(?<!\*)\*[^*\n]{1,28}\*(?!\*)/g, " ")
     .replace(/[*`_~]+/g, "")
+    .replace(/[\u2014\u2013]/g, ", ")
     .replace(/\b(\d{3})-(\d{4})\b/g, "$1, $2")
     .replace(/\s+([,.!?;:])/g, "$1")
     .replace(/\s+/g, " ")
@@ -36,6 +37,10 @@ function splitWordChunks(text: string): string[] {
     chunks.push(i + 2 < words.length ? `${slice} ` : slice);
   }
   return chunks.length > 0 ? chunks : [text];
+}
+
+function sanitizeStreamChunk(chunk: string): string {
+  return chunk.replace(/[\u2014\u2013]/g, ", ");
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -141,7 +146,7 @@ async function tryGroqStream(
               clearTimeout(ttftTimer);
               emitPrefixOnce();
             }
-            onToken(chunk, false);
+            onToken(sanitizeStreamChunk(chunk), false);
           }
         } catch {
           // Ignore malformed SSE keepalive frames
@@ -183,11 +188,11 @@ async function tryGeminiStream(
     if (!receivedFirstToken) {
       ttftController.abort();
     }
-  }, 1200);
+  }, 2000);
 
   try {
     const endpoint =
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse";
+      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse";
     const res = await fetch(endpoint, {
       method: "POST",
       headers: {
@@ -197,7 +202,11 @@ async function tryGeminiStream(
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: plan.systemPrompt }] },
         contents: [{ role: "user", parts: [{ text: plan.userPrompt }] }],
-        generationConfig: { maxOutputTokens: 80, temperature: 0.55 }
+        generationConfig: {
+          maxOutputTokens: 80,
+          temperature: 0.55,
+          thinkingConfig: { thinkingLevel: "minimal" }
+        }
       }),
       signal: combinedSignal
     });
@@ -239,7 +248,7 @@ async function tryGeminiStream(
               clearTimeout(ttftTimer);
               emitPrefixOnce();
             }
-            onToken(chunk, false);
+            onToken(sanitizeStreamChunk(chunk), false);
           }
         } catch {
           // Ignore partial SSE JSON
