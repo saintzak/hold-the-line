@@ -14,9 +14,8 @@ export function ProtocolPrompt({
   const canClickUtterances = caps.textInput;
   const clickablePrimary = canClickUtterances && nextAction.primaryUtterance;
 
-  // Consistent curly-quote framing for spoken next actions across Sim, Phone, and Browser modes
   const displayPrompt = nextAction.primaryUtterance
-    ? `\u201C${nextAction.promptText}\u201D`
+    ? `"${nextAction.promptText}"`
     : nextAction.promptText;
 
   return (

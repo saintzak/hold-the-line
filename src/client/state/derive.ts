@@ -295,7 +295,7 @@ export function deriveNextAction(
     const statusUtterance = findUtteranceFor("dispatch");
     return {
       issue,
-      promptText: `Dispatch primary unit ${primaryUnitId} silently — press key ${digit}.`,
+      promptText: `Dispatch primary unit ${primaryUnitId} quietly: press key ${digit}.`,
       primaryUtterance: statusUtterance,
       secondaryUtterances: quickUtterances.filter(
         (u) => u.id !== statusUtterance?.id
@@ -439,11 +439,13 @@ export function deriveLogRows(
     let splice: LogTurnRow["splice"] = null;
 
     if (entry.speaker === "caller" && entry.interrupted) {
-      const trimmed = rawText.trimEnd();
+      const trimmed = rawText.trimEnd().replace(/[\u2014-]+$/, "").trimEnd();
       displayText =
-        trimmed.endsWith("—") || trimmed.endsWith("-")
-          ? trimmed
-          : `${trimmed}—`;
+        trimmed.length === 0
+          ? "..."
+          : trimmed.endsWith("...")
+            ? trimmed
+            : `${trimmed}...`;
       const cutAtMs =
         entry.interruptedAtMs ??
         entry.timestampMs + (entry.interruptedAfterMs ?? 0);
@@ -562,7 +564,7 @@ export function deriveTape(
     let endMs: number;
     let estimated: boolean;
 
-    // Non-blocking polish: cap estimated caller span cleanly before the next speech event
+    // Cap estimated caller span before the next speech event
     const nextVoiceEntry = snapshot.transcript
       .slice(idx + 1)
       .find((later) => later.speaker === "caller" || later.speaker === "dispatcher");
@@ -703,7 +705,7 @@ export function deriveUnitKeys(
   return digits.map((digit) => {
     const fallback = FALLBACK_UNIT_ROLES[digit];
     if (digit === "9") {
-      // A-1: ALL stays standby unless every unit has left STATION; if all are out, slowest state wins
+      // Keep ALL on standby until every unit leaves station; otherwise report slowest active state
       const allOut =
         snapshot.units.length > 0 &&
         snapshot.units.every((u) => u.status !== "STATION");
@@ -921,16 +923,16 @@ export function formatDebriefMarkdown(snapshot: SessionSnapshot): string {
     : "Incomplete";
 
   const lines: string[] = [
-    `# Hold the Line — Training Debrief Report`,
+    `# Hold the Line: Training Debrief Report`,
     ``,
-    `- **Scenario:** ${snapshot.scenarioCode} — ${snapshot.scenarioTitle}`,
+    `- **Scenario:** ${snapshot.scenarioCode} (${snapshot.scenarioTitle})`,
     `- **Caller:** ${snapshot.callerName}`,
     `- **Channel Mode:** ${snapshot.mode.toUpperCase()}`,
     `- **Duration:** ${formatElapsedMmSs(snapshot.elapsedMs)}`,
     `- **Score:** ${scoreLine}`,
     `- **Completion:** ${(snapshot.completionReason ?? "COMPLETED").replace(/_/g, " ")}`,
     ``,
-    `> Training simulation only — synthetic scenario data, not a live emergency record.`,
+    `> Training simulation only: synthetic scenario data, not a live emergency record.`,
     ``
   ];
 
@@ -956,7 +958,7 @@ export function formatDebriefMarkdown(snapshot: SessionSnapshot): string {
   if (tape.milestones.length > 0) {
     lines.push(`## Timeline`);
     for (const m of tape.milestones) {
-      lines.push(`- \`${m.timeLabel}\` — ${m.label}`);
+      lines.push(`- \`${m.timeLabel}\`: ${m.label}`);
     }
     lines.push(``);
   }

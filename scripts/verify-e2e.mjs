@@ -271,7 +271,7 @@ async function main() {
       relay2.ws.send(
         JSON.stringify({
           type: "interrupt",
-          utteranceUntilInterrupt: "Oh god please help me—",
+          utteranceUntilInterrupt: "Oh god please help me...",
           durationUntilInterruptMs: 2100
         })
       );
@@ -282,7 +282,7 @@ async function main() {
             (m) =>
               m.type === "snapshot" &&
               m.snapshot.interruptCount === 1 &&
-              m.snapshot.transcript[0]?.text === "Oh god please help me—"
+              m.snapshot.transcript[0]?.text === "Oh god please help me..."
           ),
         6000,
         "board interrupt truncation snapshot"
@@ -292,7 +292,7 @@ async function main() {
         JSON.stringify({
           type: "prompt",
           voicePrompt:
-            "What is your address and callback phone number? Do not pour water on grease—cover it with a lid!",
+            "What is your address and callback phone number? Do not pour water on grease, cover it with a lid!",
           last: true
         })
       );

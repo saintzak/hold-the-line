@@ -25,7 +25,7 @@
       "label": "Exact Location",
       "value": "418 Oak Street, Apartment 4B",
       "unlockedAtMs": 4500,
-      "evidenceQuote": "Devon, stop and listen—what is your exact street address and apartment?"
+      "evidenceQuote": "Devon, stop and listen: what is your exact street address and apartment?"
     },
     "callback": {
       "unlocked": false,
@@ -176,7 +176,7 @@
     {
       "id": "caller-1",
       "speaker": "caller",
-      "text": "Oh god please help me the whole stove just went up in flames and the oil popped—",
+      "text": "Oh god please help me the whole stove just went up in flames and the oil popped...",
       "timestampMs": 0,
       "interrupted": true,
       "streaming": false,
@@ -189,18 +189,18 @@
     {
       "id": "disp-2",
       "speaker": "dispatcher",
-      "text": "Devon, stop and listen—what is your exact street address and apartment?",
+      "text": "Devon, stop and listen: what is your exact street address and apartment?",
       "timestampMs": 4500,
       "interrupted": false
     },
     {
       "id": "caller-3",
       "speaker": "caller",
-      "text": "418 Oak Street, Apartment 4B, third floor right off the stairwell—please hurry!",
+      "text": "418 Oak Street, Apartment 4B, third floor right off the stairwell. Please hurry!",
       "timestampMs": 4500,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 9060,
+      "audioEndMs": 9440,
       "audioEndEstimated": true
     },
     {

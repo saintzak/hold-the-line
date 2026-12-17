@@ -116,7 +116,7 @@ describe("pure view-model derivations", () => {
     expect(deriveDistress(30)).toEqual({ label: "Steady", tone: "neutral" });
   });
 
-  it("enforces mode capabilities, single-issue rule, and A-1 ALL-key truth across fixtures", () => {
+  it("enforces mode capabilities, single-issue rule, and ALL-key aggregation across fixtures", () => {
     expect(deriveCaps("sim", true)).toEqual({
       manualCutIn: true,
       textInput: true,
@@ -163,7 +163,7 @@ describe("pure view-model derivations", () => {
       expect(cautionIssues.size).toBeLessThanOrEqual(1);
     }
 
-    // A-1 & A-4: When only E-14 is dispatched, ALL must stay standby
+    // Keep ALL on standby when only E-14 is dispatched
     const heldKeys = deriveUnitKeys(activeHeld, "location", config.scenarios);
     expect(heldKeys[0]?.id).toBe("E-14");
     expect(heldKeys[0]?.state).toBe("held");
@@ -171,7 +171,7 @@ describe("pure view-model derivations", () => {
     expect(heldKeys[3]?.id).toBe("ALL");
     expect(heldKeys[3]?.state).toBe("standby");
 
-    // A-3: ETA formatted in seconds, never MM:SS timestamp lookalike
+    // Format ETA in seconds rather than MM:SS timestamp layout
     const enrouteKeys = deriveUnitKeys(
       activeEnroute,
       "callback",

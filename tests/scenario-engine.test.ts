@@ -33,15 +33,15 @@ function runScriptedShift(scenarioId: ScenarioId, primaryDigit: string) {
   const started = startSession(state, "sim", t0);
   state = started.state;
 
-  state = applyInterrupt(state, "There's smoke every—", 2150, t0 + 2150);
+  state = applyInterrupt(state, "There's smoke every...", 2150, t0 + 2150);
 
   const p1 = applyDispatcherPrompt(
     state,
     scenarioId === "grease-fire-oak"
       ? "Stop! What is your address? Do not throw water on grease, cover it with a lid and turn off the burner!"
       : scenarioId === "bridge-collision-harbor"
-        ? "Hold on—what bridge and milepost are you at? Keep your seatbelt buckled, stay inside the car with hazards on!"
-        : "Listen—what trailhead are you at? Do not leave the boathouse sign, stay put so officers find you!",
+        ? "Hold on, what bridge and milepost are you at? Keep your seatbelt buckled, stay inside the car with hazards on!"
+        : "Listen, what trailhead are you at? Do not leave the boathouse sign, stay put so officers find you!",
     t0 + 4500
   );
   state = p1.state;
@@ -80,14 +80,14 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
 
     const interrupted = applyInterrupt(
       active,
-      "There's smoke every—",
+      "There's smoke every...",
       2150,
       t0 + 2150
     );
 
     const callerTurn = interrupted.transcript[0];
     expect(callerTurn?.speaker).toBe("caller");
-    expect(callerTurn?.text).toBe("There's smoke every—");
+    expect(callerTurn?.text).toBe("There's smoke every...");
     expect(callerTurn?.interrupted).toBe(true);
     expect(callerTurn?.interruptedAfterMs).toBe(2150);
     expect(interrupted.controlTakenAtMs).toBe(2150);
@@ -105,7 +105,7 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
       t0
     );
     let state = startSession(base, "sim", t0).state;
-    state = applyInterrupt(state, "Oh god—", 1200, t0 + 1200);
+    state = applyInterrupt(state, "Oh god...", 1200, t0 + 1200);
     const panicAfterFirst = state.panicLevel;
 
     state = applyInterrupt(state, "", 200, t0 + 1800);
@@ -463,7 +463,7 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     expect(
       computeUnspokenRemainder(
         "There's smoke everywhere in apartment 4B!",
-        "There's smoke every—"
+        "There's smoke every..."
       )
     ).toBe("everywhere in apartment 4B!");
 

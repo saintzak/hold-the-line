@@ -9,7 +9,7 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000007500,
-  "speakingUntilMs": 1700000012980,
+  "speakingUntilMs": 1700000013360,
   "pendingEndAtMs": null,
   "elapsedMs": 18000,
   "serverNowMs": 1700000018000,
@@ -176,7 +176,7 @@
     {
       "id": "caller-1",
       "speaker": "caller",
-      "text": "Oh god please help me the whole stove just went up in flames and the oil popped—",
+      "text": "Oh god please help me the whole stove just went up in flames and the oil popped...",
       "timestampMs": 0,
       "interrupted": true,
       "streaming": false,
@@ -196,11 +196,11 @@
     {
       "id": "caller-3",
       "speaker": "caller",
-      "text": "Okay, okay—dropping the pitcher! Burner is off, I got the big steel pot lid slid over it. Flames stopped shooting up!",
+      "text": "Okay, okay, dropping the pitcher! Burner is off, I got the big steel pot lid slid over it. Flames stopped shooting up!",
       "timestampMs": 5000,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 12980,
+      "audioEndMs": 13360,
       "audioEndEstimated": true
     },
     {

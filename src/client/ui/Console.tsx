@@ -45,7 +45,7 @@ export function Console({
           ? "Offline"
           : "Connecting...";
 
-  // Dark Cockpit: Linked uses quiet ink-3 dot; only abnormal states light up (I-6)
+  // Keep linked status neutral so abnormal states stand out
   const linkDotColor =
     linkState === "linked"
       ? "bg-ink-3"

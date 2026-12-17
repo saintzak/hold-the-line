@@ -74,11 +74,11 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     openingMonologue:
       "Oh god please help me the whole stove just went up in flames and the oil popped everywhere and my smoke alarm is screaming and I filled a pitcher of water in the sink should I throw it on the pan right now before it hits the curtains?!",
     silencePrompts: [
-      "Hello?! Are you still there? The oil is popping higher—do I throw the water or not?!",
+      "Hello?! Are you still there? The oil is popping higher. Do I throw the water or not?!",
       "Please say something! Smoke is filling the hallway and I do not know if anyone is coming!"
     ],
     arrivalClosingLine:
-      "Wait—I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
+      "Wait, I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
     safetyRegexes: [
       /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:throw|pour|put|use|splash|dump)|stop\s+(?:trying\s+to\s+(?:throw|pour|put|use|splash|dump)|throwing|pouring|putting|using|splashing|dumping))\b[^,;.!?]{0,25}\bwater\b/i,
       /\b(?:no|never)\s+water\b/i,
@@ -98,7 +98,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
         label: "Ask address",
         covers: ["location"],
         utterance:
-          "Devon, stop and listen—what is your exact street address and apartment?"
+          "Devon, stop and listen: what is your exact street address and apartment?"
       },
       {
         id: "oak-safe",
@@ -169,29 +169,29 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       "You are Devon Kowalski, terrified 911 caller with a kitchen grease fire at 418 Oak Street, Apartment 4B, callback 555-0148. You are holding a pitcher of water ready to throw on burning oil unless the dispatcher forcefully stops you. Keep replies under 26 words, breathless and natural. Never recite facts the dispatcher has not earned yet.",
     fallbackReplies: {
       askLocationFirst:
-        "I am at 418 Oak Street, Apartment 4B—the flames are licking the microwave! Do I throw this water pitcher?!",
+        "I am at 418 Oak Street, Apartment 4B, and flames are licking the microwave! Do I throw this water pitcher?!",
       askLocationAgain:
-        "418 Oak Street, Apartment 4B, third floor right off the stairwell—please hurry!",
+        "418 Oak Street, Apartment 4B, third floor right off the stairwell. Please hurry!",
       askCallback:
-        "My number is 555-0148—just please keep talking to me, the smoke detector will not stop!",
+        "My number is 555-0148. Please just keep talking to me, the smoke detector will not stop!",
       askHazard:
-        "It is cooking oil in a deep skillet—nobody else is inside, just thick black smoke near the vent hood.",
+        "It is cooking oil in a deep skillet, nobody else is inside, just thick black smoke near the vent hood.",
       safetyApplied:
-        "Okay, okay—dropping the pitcher! Burner is off, I got the big steel pot lid slid over it. Flames stopped shooting up!",
+        "Okay, okay, dropping the pitcher! Burner is off, I got the big steel pot lid slid over it. Flames stopped shooting up!",
       safetyNeeded:
-        "The heat is blasting my face—tell me what to do with this pan right now!",
+        "The heat is blasting my face. Tell me what to do with this pan right now!",
       unsafePushback:
-        "Wait—water on burning grease?! The oil just exploded higher off the pan—tell me another way!",
+        "Wait, water on burning grease?! The oil just exploded higher off the pan. Tell me another way!",
       statusWithUnit:
-        "Wait—you really already sent Fire? Okay, I am backing out toward the hallway door and staying on the line.",
+        "Wait, you really already sent Fire? Okay, I am backing out toward the hallway door and staying on the line.",
       statusWithoutUnit:
         "Are trucks actually rolling yet?! I do not hear any sirens outside!",
       calmReassure:
         "Alright, I am breathing, holding the phone tight by the front door. Just stay with me until they arrive.",
       dismissivePushback:
-        "Do not brush me off—my kitchen is burning! Tell me clearly what you need!",
+        "Do not brush me off, my kitchen is burning! Tell me clearly what you need!",
       generalPanicked:
-        "Wait, smoke is rolling across the ceiling—ask me what you need or send a truck!",
+        "Wait, smoke is rolling across the ceiling. Ask me what you need or send a truck!",
       generalCalming:
         "Okay, the lid is holding the smoke down and I am waiting by the front door for the crew."
     }
@@ -215,13 +215,13 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       "Stay belted inside vehicle with hazards on; do not step into traffic",
     incidentPoint: { x: 485, y: 350 },
     openingMonologue:
-      "Hi I just hydroplaned into the center concrete divider on the bridge and my engine died in the fast lane and trucks are flying past in the fog I am taking my seatbelt off to check the bumper and wave them down—",
+      "Hi I just hydroplaned into the center concrete divider on the bridge and my engine died in the fast lane and trucks are flying past in the fog I am taking my seatbelt off to check the bumper and wave them down...",
     silencePrompts: [
-      "Hello?! An eighteen-wheeler just swerved right past my mirror—are you still on the phone?!",
+      "Hello?! An eighteen-wheeler just swerved right past my mirror. Are you still on the phone?!",
       "Please answer me! It is pitch dark in this fog and I need to know if police are blocking the lane!"
     ],
     arrivalClosingLine:
-      "Wait—flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
+      "Wait, flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
     safetyRegexes: [
       /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:get out|step out|unbuckle|leave the car)|stop\s+(?:trying\s+to\s+(?:get out|step out|unbuckle|leave the car)|getting out|stepping out|unbuckling|leaving the car))\b/i,
       /\b(seatbelt|seat belt|buckle|buckled|stay inside|stay in the car|hazards?|flashers?)\b/i
@@ -238,7 +238,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
         label: "Ask milepost",
         covers: ["location"],
         utterance:
-          "Nadia, hold on—which bridge deck, direction, and milepost are you at?"
+          "Nadia, hold on: which bridge deck, direction, and milepost are you at?"
       },
       {
         id: "brg-safe",
@@ -311,25 +311,25 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       askLocationAgain:
         "Northbound Harbor Bridge, Milepost 6, just before the steel arch sign!",
       askCallback:
-        "It is 555-0192—please tell me someone is coming to block these lanes!",
+        "It is 555-0192. Please tell me someone is coming to block these lanes!",
       askHazard:
         "My wrist hurts from the wheel, no airbags deployed, but cars cannot see me until the last second in this mist!",
       safetyApplied:
-        "Clicking my seatbelt back in—hazards are flashing! Staying inside with both hands off the door handle.",
+        "Clicking my seatbelt back in, hazards are flashing! Staying inside with both hands off the door handle.",
       safetyNeeded:
-        "People keep honking inches away—should I jump over the divider or stay in the seat?!",
+        "People keep honking inches away. Should I jump over the divider or stay in the seat?!",
       unsafePushback:
-        "I opened the door an inch and a semi nearly clipped it—no way I can step out there!",
+        "I opened the door an inch and a semi nearly clipped it. No way I can step out there!",
       statusWithUnit:
-        "Thank goodness police are coming to block the lane—I am keeping my belt locked and watching the mirror.",
+        "Thank goodness police are coming to block the lane. I am keeping my belt locked and watching the mirror.",
       statusWithoutUnit:
         "Is a patrol unit on the bridge yet?! Somebody is going to rear-end me if no cruiser blocks lane one!",
       calmReassure:
         "Okay, hazards are blinking, seatbelt is tight, and I am breathing slow until I see squad lights.",
       dismissivePushback:
-        "Cars are going seventy miles an hour past my door—give me a real instruction!",
+        "Cars are going seventy miles an hour past my door. Give me a real instruction!",
       generalPanicked:
-        "Another SUV just missed my bumper—tell me where to hold and who is coming!",
+        "Another SUV just missed my bumper. Tell me where to hold and who is coming!",
       generalCalming:
         "Belt is locked and flashers are pulsing. I am staying right in the driver seat watching for Patrol 22."
     }
@@ -353,13 +353,13 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       "Hold stationary at last-seen trailhead marker so units locate you",
     incidentPoint: { x: 760, y: 440 },
     openingMonologue:
-      "Please someone pick up I turned around for thirty seconds to tie my boot and my seven-year-old grandson Leo vanished off the path and there is a deep duck pond down the slope I am going to start sprinting up the north ridge road right now to look—",
+      "Please someone pick up I turned around for thirty seconds to tie my boot and my seven-year-old grandson Leo vanished off the path and there is a deep duck pond down the slope I am going to start sprinting up the north ridge road right now to look...",
     silencePrompts: [
       "Hello?! Should I run up toward the parking lot or stay here by the trailhead sign?!",
-      "Are you still with me?! Every second matters—I cannot hear him calling back!"
+      "Are you still with me?! Every second matters, I cannot hear him calling back!"
     ],
     arrivalClosingLine:
-      "Wait—Patrol 22 just pulled up at the boathouse gate and the officer has eyes on a yellow jacket by the picnic shelter! He is safe!",
+      "Wait, Patrol 22 just pulled up at the boathouse gate and the officer has eyes on a yellow jacket by the picnic shelter! He is safe!",
     safetyRegexes: [
       /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:leave|wander|run|sprint|walk away)|stop\s+(?:trying\s+to\s+(?:leave|wander|run|sprint|walk away)|leaving|wandering|running|sprinting|walking away))\b/i,
       /\b(stay put|stay right there|wait at|stay where you are|remain at|boathouse sign|kiosk)\b/i
@@ -376,7 +376,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
         label: "Ask trailhead",
         covers: ["location"],
         utterance:
-          "Arthur, listen—what exact park entrance and trailhead are you standing at?"
+          "Arthur, listen: what exact park entrance and trailhead are you standing at?"
       },
       {
         id: "red-safe",
@@ -444,29 +444,29 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       "You are Arthur Pendelton, panicked grandfather whose 7-year-old grandson Leo (bright yellow rain jacket, blue sneakers) disappeared 2 minutes ago at Redwood Park, East Boathouse Trail, callback 555-0163. You are about to sprint away from the trailhead unless told to hold your position. Keep replies under 26 words.",
     fallbackReplies: {
       askLocationFirst:
-        "Redwood Park, East Boathouse Trail—right next to the wooden map kiosk! He was right beside me!",
+        "Redwood Park, East Boathouse Trail, right next to the wooden map kiosk! He was right beside me!",
       askLocationAgain:
         "East Boathouse Trail inside Redwood Park, fifty yards east of the wooden bridge!",
       askCallback:
-        "My cell is 555-0163—please keep this line open while I watch the path!",
+        "My cell is 555-0163. Please keep this line open while I watch the path!",
       askHazard:
         "Leo is seven, wearing a bright yellow rain jacket and blue sneakers, last seen walking east toward the pond path!",
       safetyApplied:
-        "Alright—I stopped moving! Standing right against the East Boathouse Trail kiosk in a gray coat so officers spot me.",
+        "Alright, I stopped moving! Standing right against the East Boathouse Trail kiosk in a gray coat so officers spot me.",
       safetyNeeded:
-        "I feel useless standing still—should I run toward the parking lot or hold here?!",
+        "I feel useless standing still. Should I run toward the parking lot or hold here?!",
       unsafePushback:
-        "If I sprint away, officers won't find where Leo was last seen—tell me if I should hold at the kiosk!",
+        "If I sprint away, officers will not find where Leo was last seen. Tell me if I should hold at the kiosk!",
       statusWithUnit:
-        "Thank you for sending units straight to the boathouse—I am staying right at the wooden kiosk waving them in.",
+        "Thank you for sending units straight to the boathouse. I am staying right at the wooden kiosk waving them in.",
       statusWithoutUnit:
         "Have you alerted police officers yet?! It is getting colder and the pond edge is unfenced!",
       calmReassure:
         "Okay, staying put, deep breath, scanning the yellow trail markers from the kiosk while I wait.",
       dismissivePushback:
-        "He is seven years old—please do not tell me to wait without sending an officer!",
+        "He is seven years old. Please do not tell me to wait without sending an officer!",
       generalPanicked:
-        "I am scanning the brush—tell me what details you need so patrol knows where to search!",
+        "I am scanning the brush. Tell me what details you need so patrol knows where to search!",
       generalCalming:
         "I am standing right by the boathouse kiosk keeping my line clear for arriving officers."
     }

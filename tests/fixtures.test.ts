@@ -63,14 +63,14 @@ function buildActiveCutFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Oh god please help me the whole stove just went up in flames and the oil popped—",
+    "Oh god please help me the whole stove just went up in flames and the oil popped...",
     3400,
     T0 + 3400
   );
 
   const p1 = applyDispatcherPrompt(
     state,
-    "Devon, stop and listen—what is your exact street address and apartment?",
+    "Devon, stop and listen: what is your exact street address and apartment?",
     T0 + 4500
   );
   state = p1.state;
@@ -102,7 +102,7 @@ function buildActiveHeldFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Oh god please help me the whole stove just went up in flames and the oil popped—",
+    "Oh god please help me the whole stove just went up in flames and the oil popped...",
     3200,
     T0 + 3200
   );
@@ -140,14 +140,14 @@ function buildActiveEnrouteFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Oh god please help me the whole stove just went up in flames and the oil popped—",
+    "Oh god please help me the whole stove just went up in flames and the oil popped...",
     3400,
     T0 + 3400
   );
 
   const p1 = applyDispatcherPrompt(
     state,
-    "Devon, stop and listen—what is your exact street address and apartment?",
+    "Devon, stop and listen: what is your exact street address and apartment?",
     T0 + 4500
   );
   state = p1.state;
@@ -208,14 +208,14 @@ function buildPstnActiveFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Oh god please help me the whole stove just went up in flames and the oil popped—",
+    "Oh god please help me the whole stove just went up in flames and the oil popped...",
     5800,
     T0 + 5800
   );
 
   const p1 = applyDispatcherPrompt(
     state,
-    "What is your exact address? Do not throw water—slide a metal lid over the pan!",
+    "What is your exact address? Do not throw water, slide a metal lid over the pan!",
     T0 + 9000
   );
   state = p1.state;
@@ -247,14 +247,14 @@ function buildCompletedFullFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Oh god please help me the whole stove just went up in flames and the oil popped—",
+    "Oh god please help me the whole stove just went up in flames and the oil popped...",
     3400,
     T0 + 3400
   );
 
   const p1 = applyDispatcherPrompt(
     state,
-    "Devon, stop and listen—what is your exact street address and apartment?",
+    "Devon, stop and listen: what is your exact street address and apartment?",
     T0 + 4500
   );
   state = p1.state;
@@ -321,7 +321,7 @@ function buildCompletedPartialFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Oh god please help me the whole stove just went up in flames and the oil popped everywhere—",
+    "Oh god please help me the whole stove just went up in flames and the oil popped everywhere...",
     11_000,
     T0 + 11_000
   );
@@ -365,7 +365,7 @@ function buildBridgeHeldFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Hi I just hydroplaned into the center concrete divider on the bridge—",
+    "Hi I just hydroplaned into the center concrete divider on the bridge...",
     3100,
     T0 + 3100
   );
@@ -401,7 +401,7 @@ function buildBridgeEnrouteFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Hi I just hydroplaned into the center concrete divider on the bridge—",
+    "Hi I just hydroplaned into the center concrete divider on the bridge...",
     3100,
     T0 + 3100
   );
@@ -451,7 +451,7 @@ function buildBridgeCompletedFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Hi I just hydroplaned into the center concrete divider on the bridge—",
+    "Hi I just hydroplaned into the center concrete divider on the bridge...",
     3100,
     T0 + 3100
   );
@@ -497,7 +497,7 @@ function buildParkHeldFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Please someone pick up I turned around for thirty seconds to tie my boot—",
+    "Please someone pick up I turned around for thirty seconds to tie my boot...",
     3300,
     T0 + 3300
   );
@@ -528,7 +528,7 @@ function buildParkEnrouteFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Please someone pick up I turned around for thirty seconds to tie my boot—",
+    "Please someone pick up I turned around for thirty seconds to tie my boot...",
     3300,
     T0 + 3300
   );
@@ -568,7 +568,7 @@ function buildParkCompletedFixture(): SessionSnapshot {
   state = appendCallerToken(state, started.turnId, started.openingMonologue, true);
   state = applyInterrupt(
     state,
-    "Please someone pick up I turned around for thirty seconds to tie my boot—",
+    "Please someone pick up I turned around for thirty seconds to tie my boot...",
     3300,
     T0 + 3300
   );

@@ -9,7 +9,7 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000014000,
-  "speakingUntilMs": 1700000017220,
+  "speakingUntilMs": 1700000017600,
   "pendingEndAtMs": null,
   "elapsedMs": 21000,
   "serverNowMs": 1700000021000,
@@ -164,7 +164,7 @@
     {
       "id": "caller-1",
       "speaker": "caller",
-      "text": "Please someone pick up I turned around for thirty seconds to tie my boot—",
+      "text": "Please someone pick up I turned around for thirty seconds to tie my boot...",
       "timestampMs": 0,
       "interrupted": true,
       "streaming": false,
@@ -172,7 +172,7 @@
       "audioEndEstimated": false,
       "interruptedAfterMs": 3300,
       "interruptedAtMs": 3300,
-      "unspokenText": "and my seven-year-old grandson Leo vanished off the path and there is a deep duck pond down the slope I am going to start sprinting up the north ridge road right now to look—"
+      "unspokenText": "and my seven-year-old grandson Leo vanished off the path and there is a deep duck pond down the slope I am going to start sprinting up the north ridge road right now to look..."
     },
     {
       "id": "disp-2",
@@ -184,11 +184,11 @@
     {
       "id": "caller-3",
       "speaker": "caller",
-      "text": "Redwood Park, East Boathouse Trail—East Boathouse Trail inside Redwood Park, fifty yards east of the wooden bridge!",
+      "text": "Redwood Park, East Boathouse Trail. East Boathouse Trail inside Redwood Park, fifty yards east of the wooden bridge!",
       "timestampMs": 4600,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 11060,
+      "audioEndMs": 11440,
       "audioEndEstimated": true
     },
     {
@@ -201,11 +201,11 @@
     {
       "id": "caller-5",
       "speaker": "caller",
-      "text": "Alright—I stopped moving! Standing right against the East Boathouse Trail kiosk in a gray coat so officers spot me.",
+      "text": "Alright, I stopped moving! Standing right against the East Boathouse Trail kiosk in a gray coat so officers spot me.",
       "timestampMs": 10000,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 17220,
+      "audioEndMs": 17600,
       "audioEndEstimated": true
     },
     {

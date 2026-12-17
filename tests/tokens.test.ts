@@ -44,7 +44,7 @@ function cieLightness(hex: string): number {
   return y <= 0.008856 ? y * 903.3 : 116 * Math.cbrt(y) - 16;
 }
 
-describe("Calm Dark Cockpit token WCAG contrast and L* steps", () => {
+describe("Console token WCAG contrast and luminance steps", () => {
   it("meets AA contrast on ink tokens and structural separation on hairlines", () => {
     const cssPath = join(process.cwd(), "src", "client", "index.css");
     const css = readFileSync(cssPath, "utf8");

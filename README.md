@@ -1,35 +1,35 @@
 # Hold the Line
 
-Role-reversed 911 emergency call-control simulator built for the **Twilio Voice AI Hackathon** (Track 2: The Voice-First NPC).
+Emergency call-control training simulator built for the **Twilio Voice AI Hackathon** (Track 2: The Voice-First NPC).
 
-Instead of putting an AI behind a standard support hotline, **Hold the Line** puts the AI on the panicked end of the line and puts the caller/judge in the 911 dispatcher seat. You must **barge in (`interrupt`)** mid-monologue to take command of the call, extract critical facts, prevent dangerous caller impulses, and silently route responders using **dual-channel DTMF tones** (`1` Fire, `2` EMS, `3` Patrol, `9` All) while watching units move across a real-time municipal CAD map.
+Instead of putting an AI behind a customer support hotline, **Hold the Line** puts the AI on the panicked caller side and puts you in the 911 dispatcher seat. You cut in mid-monologue (`interrupt`) to take command of the call, ask directly for verified facts, stop dangerous caller impulses, and silently route responders over **dual-channel DTMF tones** (`1` Fire, `2` EMS, `3` Patrol, `9` All) while watching units stage and arrive on a municipal CAD street map.
 
 ## Overview
 
-- **Track:** Track 2 — The Voice-First NPC (with practical dispatch call-control training impact)
+- **Track:** Track 2: The Voice-First NPC
 - **Twilio Primitives:** `ConversationRelay` (`<Connect><ConversationRelay>` WebSocket JSON stream, `interruptible="speech"`, `dtmfDetection="true"`, `hints`, `<Parameter>`), `<Gather>` 6-digit board linking, `Twilio Voice JS SDK` browser calling, Programmable Voice TwiML
-- **Workstation Console:** Two-pane PSAP dispatch desk featuring a municipal CAD street map with smooth unit staging/release progression, a time-coded Voice Log with `CUT +Xs` splice marks and `UNSAID` caller remainders, a dual-channel `VOICE`/`DTMF` Signal Tape, and self-hosted IBM Plex typography
+- **Workstation Console:** Two-pane CAD dispatch desk featuring a municipal street map with staged unit progression, a time-coded Voice Log with `CUT +Xs` splice marks and `UNSAID` caller remainders, a dual-channel `VOICE`/`DTMF` Signal Tape, and self-hosted IBM Plex typography
 - **Runtime:** Cloudflare Workers + SQLite-backed Durable Objects (`CallSessionDO` per board session with WebSocket Hibernation metadata and `ping`/`pong` auto-response, `BudgetGuardDO` for concurrency, daily caps, and atomic IP/global auth throttling) + React 19 + Tailwind CSS v4
 - **Scenarios (3 Replayable 90-120s Shifts):**
-  1. `Kitchen fire` — Apartment Kitchen Grease Fire (`418 Oak Street, Apt 4B`, stop water pour)
-  2. `Disabled vehicle · bridge` — Harbor Bridge Blind-Lane Spinout (`Northbound Harbor Bridge, MP 6`, keep seatbelt locked)
-  3. `Missing child · park` — Missing Child at Redwood Trailhead (`East Boathouse Trail`, hold last-seen perimeter)
+  1. `Kitchen fire`: Apartment Kitchen Grease Fire (`418 Oak Street, Apt 4B`, stop water pour)
+  2. `Disabled vehicle · bridge`: Harbor Bridge Blind-Lane Spinout (`Northbound Harbor Bridge, MP 6`, keep seatbelt locked)
+  3. `Missing child · park`: Missing Child at Redwood Trailhead (`East Boathouse Trail`, hold last-seen perimeter)
 
 ## Architecture
 
 ```
-(A) US PSTN Phone Number  ─► <Gather numDigits="6"> (links optional 6-digit board code)
-(B) Browser WebRTC SDK    ─┼─► BudgetGuardDO (concurrency, 45m/day cap, atomic auth limits)
-(C) Optional US Outbound  ─┘          │
-                                      ▼
-                        TwiML <Connect><ConversationRelay>
-                                      │ (wss:// /ws/relay + X-Twilio-Signature + mode tag)
-                                      ▼
-                       CallSessionDO (SQLite Durable Object + Hibernation persistence)
-                         ├── AbortController cancels LLM stream immediately on `interrupt`
-                         ├── Records measured cut timestamps & computes `unspokenText` remainder
-                         ├── Question-gated fact extractor + staged unit routing (`alarm()`)
-                         └── Broadcasts live state via `/ws/board` (404/4404 purge recovery)
+(A) US PSTN Phone Number  --> <Gather numDigits="6"> (links optional 6-digit board code)
+(B) Browser WebRTC SDK    --+-> BudgetGuardDO (concurrency, 45m/day cap, atomic auth limits)
+(C) Optional US Outbound  --+        |
+                                     v
+                       TwiML <Connect><ConversationRelay>
+                                     | (wss:// /ws/relay + X-Twilio-Signature + mode tag)
+                                     v
+                      CallSessionDO (SQLite Durable Object + Hibernation persistence)
+                        |-- AbortController cancels LLM stream immediately on `interrupt`
+                        |-- Records measured cut timestamps & computes `unspokenText` remainder
+                        |-- Question-gated fact extractor + staged unit routing (`alarm()`)
+                        +-- Broadcasts live state via `/ws/board` (404/4404 purge recovery)
 ```
 
 ### Dual-Channel Barge-In & Budget Protection

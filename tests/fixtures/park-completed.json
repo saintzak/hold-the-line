@@ -10,7 +10,7 @@
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000012000,
   "speakingUntilMs": 1700000030080,
-  "pendingEndAtMs": 1700000044060,
+  "pendingEndAtMs": 1700000044440,
   "elapsedMs": 30000,
   "serverNowMs": 1700000030000,
   "panicLevel": 14,
@@ -164,7 +164,7 @@
     {
       "id": "caller-1",
       "speaker": "caller",
-      "text": "Please someone pick up I turned around for thirty seconds to tie my boot—",
+      "text": "Please someone pick up I turned around for thirty seconds to tie my boot...",
       "timestampMs": 0,
       "interrupted": true,
       "streaming": false,
@@ -172,7 +172,7 @@
       "audioEndEstimated": false,
       "interruptedAfterMs": 3300,
       "interruptedAtMs": 3300,
-      "unspokenText": "and my seven-year-old grandson Leo vanished off the path and there is a deep duck pond down the slope I am going to start sprinting up the north ridge road right now to look—"
+      "unspokenText": "and my seven-year-old grandson Leo vanished off the path and there is a deep duck pond down the slope I am going to start sprinting up the north ridge road right now to look..."
     },
     {
       "id": "disp-2",
@@ -184,11 +184,11 @@
     {
       "id": "caller-3",
       "speaker": "caller",
-      "text": "Redwood Park, East Boathouse Trail—Alright—I stopped moving! Standing right against the East Boathouse Trail kiosk in a gray coat so officers spot me.",
+      "text": "Redwood Park, East Boathouse Trail. Alright, I stopped moving! Standing right against the East Boathouse Trail kiosk in a gray coat so officers spot me.",
       "timestampMs": 4500,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 13240,
+      "audioEndMs": 14000,
       "audioEndEstimated": true
     },
     {
@@ -201,11 +201,11 @@
     {
       "id": "caller-5",
       "speaker": "caller",
-      "text": "My cell is 555-0163—please keep this line open while I watch the path!",
+      "text": "My cell is 555-0163. Please keep this line open while I watch the path!",
       "timestampMs": 9500,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 14440,
+      "audioEndMs": 14820,
       "audioEndEstimated": true
     },
     {
@@ -228,9 +228,9 @@
     {
       "id": "caller-8",
       "speaker": "caller",
-      "text": "Wait—Patrol 22 just pulled up at the boathouse gate and the officer has eyes on a yellow jacket by the picnic shelter! He is safe!",
+      "text": "Wait, Patrol 22 just pulled up at the boathouse gate and the officer has eyes on a yellow jacket by the picnic shelter! He is safe!",
       "timestampMs": 30000,
-      "audioEndMs": 39500,
+      "audioEndMs": 39880,
       "audioEndEstimated": true,
       "interrupted": false
     }
@@ -250,7 +250,7 @@
         "passed": true,
         "timestampMs": 3300,
         "timestampLabel": "00:03",
-        "evidence": "Interrupted caller at 00:03: \"Please someone pick up I turned around for thirty seconds to tie my boot—\""
+        "evidence": "Interrupted caller at 00:03: \"Please someone pick up I turned around for thirty seconds to tie my boot...\""
       },
       {
         "id": "location-lock",

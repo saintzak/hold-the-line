@@ -19,7 +19,7 @@
         {
           "id": "oak-loc",
           "label": "Ask address",
-          "utterance": "Devon, stop and listen—what is your exact street address and apartment?",
+          "utterance": "Devon, stop and listen: what is your exact street address and apartment?",
           "covers": [
             "location"
           ]
@@ -63,7 +63,7 @@
         {
           "id": "brg-loc",
           "label": "Ask milepost",
-          "utterance": "Nadia, hold on—which bridge deck, direction, and milepost are you at?",
+          "utterance": "Nadia, hold on: which bridge deck, direction, and milepost are you at?",
           "covers": [
             "location"
           ]
@@ -108,7 +108,7 @@
         {
           "id": "red-loc",
           "label": "Ask trailhead",
-          "utterance": "Arthur, listen—what exact park entrance and trailhead are you standing at?",
+          "utterance": "Arthur, listen: what exact park entrance and trailhead are you standing at?",
           "covers": [
             "location"
           ]

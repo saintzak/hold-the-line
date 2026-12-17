@@ -69,7 +69,6 @@ export function LineQueue({
 
   return (
     <div className="flex h-full min-h-0 flex-col justify-between p-5">
-      {/* Top Group: Choose the incoming line (I-4: heading Incoming lines, 1 line per item) */}
       <div className="flex flex-col gap-4">
         <h1 className="text-lg font-semibold tracking-tight text-ink-1">
           Incoming lines
@@ -126,7 +125,6 @@ export function LineQueue({
         </div>
       </div>
 
-      {/* Bottom Group: Channel selector directly above Take-the-Call action (I-3 & I-5) */}
       <div className="flex flex-col gap-3">
         {errorMessage && (
           <div

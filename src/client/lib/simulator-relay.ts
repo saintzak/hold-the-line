@@ -306,7 +306,7 @@ export class LocalConversationRelaySimulator {
     const cleanSlice =
       lastSpace > 8 ? slice.slice(0, lastSpace) : slice || words[0] || "";
     return {
-      prefix: `${cleanSlice}—`,
+      prefix: `${cleanSlice}...`,
       durationMs: elapsedMs
     };
   }

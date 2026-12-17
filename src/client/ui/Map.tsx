@@ -17,7 +17,7 @@ const UNIT_COLOR: Record<UnitKind, string> = {
   PATROL: "#6FA8F5"
 };
 
-// M-1: Extended perimeter road geometry (-160..1160 x -160..760)
+// Extended perimeter road geometry (-160..1160 x -160..760) avoids edge clipping
 const BASE_ARTERIALS: Array<{ points: string; width: number }> = [
   { points: "-160,121 1160,144", width: 13 },
   { points: "-160,245 1160,245", width: 11 },

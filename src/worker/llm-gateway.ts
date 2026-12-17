@@ -57,7 +57,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 function formatRequiredFactsPrefix(requiredPhrases: string[]): string {
   if (requiredPhrases.length === 0) return "";
-  return `${requiredPhrases.map((p) => normalizeForSpeech(p)).join(", ")}—`;
+  return `${requiredPhrases.map((p) => normalizeForSpeech(p)).join(", ")}. `;
 }
 
 async function tryGroqStream(
@@ -330,7 +330,7 @@ export async function streamCallerReply(params: {
 
   let fallbackText = normalizeForSpeech(plan.deterministicReply);
   if (prefixEmitted && plan.requiredPhrases.length > 0) {
-    const rawPrefix = `${plan.requiredPhrases.join(", ")}—`;
+    const rawPrefix = `${plan.requiredPhrases.join(", ")}. `;
     const normalizedPrefix = formatRequiredFactsPrefix(plan.requiredPhrases);
     if (fallbackText.startsWith(normalizedPrefix)) {
       fallbackText = fallbackText.slice(normalizedPrefix.length);

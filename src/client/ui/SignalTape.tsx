@@ -63,7 +63,6 @@ export function SignalTape({ phase, tape }: SignalTapeProps) {
               className="pointer-events-none absolute inset-x-0 top-[15px] h-px bg-[#27303C]"
             />
 
-            {/* T-2: 4px axis ticks along bottom instead of full-height gridlines */}
             {!isIdle &&
               tape.ticks.map((tickMs) => (
                 <span
@@ -76,7 +75,6 @@ export function SignalTape({ phase, tape }: SignalTapeProps) {
 
             {!isIdle && (
               <>
-                {/* T-4: 6px milestone ticks aligned cleanly along tape bottom */}
                 {isCompleted &&
                   tape.milestones.map((m) => (
                     <span
@@ -88,7 +86,7 @@ export function SignalTape({ phase, tape }: SignalTapeProps) {
                     />
                   ))}
 
-                {/* T-3: Measured = solid ink-3; Estimated = 1px outline box */}
+                {/* Solid bar for measured audio; outline box for estimated span */}
                 {tape.voiceSpans.map((span) => {
                   const leftPct = pct(span.startMs, tape.windowMs);
                   const rightPct = pct(span.endMs, tape.windowMs);
@@ -120,7 +118,6 @@ export function SignalTape({ phase, tape }: SignalTapeProps) {
                   />
                 ))}
 
-                {/* T-1: 3px --color-voice Splice notch with 2px vertical overshoot */}
                 {tape.splices.map((s) => (
                   <span
                     key={s.id}
@@ -146,7 +143,6 @@ export function SignalTape({ phase, tape }: SignalTapeProps) {
                   />
                 ))}
 
-                {/* T-4: END line in COMPLETED */}
                 {endPct !== null && (
                   <div
                     aria-hidden="true"
@@ -157,7 +153,6 @@ export function SignalTape({ phase, tape }: SignalTapeProps) {
                   </div>
                 )}
 
-                {/* T-1 & T-4: 1px ink-3 playhead with axis triangle ONLY while ACTIVE */}
                 {!isCompleted && tape.playheadMs !== null && (
                   <div
                     data-tape-playhead

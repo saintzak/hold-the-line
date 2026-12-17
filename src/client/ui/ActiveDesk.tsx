@@ -169,7 +169,7 @@ export function ActiveDesk({
           />
           <span className="truncate font-mono text-xs text-ink-2">
             {micListening
-              ? "Mic live — release Space to transmit"
+              ? "Mic live: release Space to transmit"
               : callerSpeaking
                 ? "Caller speaking"
                 : "Line open · waiting"}

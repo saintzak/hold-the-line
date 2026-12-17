@@ -9,7 +9,7 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000007000,
-  "speakingUntilMs": 1700000011280,
+  "speakingUntilMs": 1700000011660,
   "pendingEndAtMs": null,
   "elapsedMs": 18000,
   "serverNowMs": 1700000018000,
@@ -168,7 +168,7 @@
     {
       "id": "caller-1",
       "speaker": "caller",
-      "text": "Hi I just hydroplaned into the center concrete divider on the bridge—",
+      "text": "Hi I just hydroplaned into the center concrete divider on the bridge...",
       "timestampMs": 0,
       "interrupted": true,
       "streaming": false,
@@ -176,7 +176,7 @@
       "audioEndEstimated": false,
       "interruptedAfterMs": 3100,
       "interruptedAtMs": 3100,
-      "unspokenText": "and my engine died in the fast lane and trucks are flying past in the fog I am taking my seatbelt off to check the bumper and wave them down—"
+      "unspokenText": "and my engine died in the fast lane and trucks are flying past in the fog I am taking my seatbelt off to check the bumper and wave them down..."
     },
     {
       "id": "disp-2",
@@ -188,11 +188,11 @@
     {
       "id": "caller-3",
       "speaker": "caller",
-      "text": "Clicking my seatbelt back in—hazards are flashing! Staying inside with both hands off the door handle.",
+      "text": "Clicking my seatbelt back in, hazards are flashing! Staying inside with both hands off the door handle.",
       "timestampMs": 5200,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 11280,
+      "audioEndMs": 11660,
       "audioEndEstimated": true
     },
     {

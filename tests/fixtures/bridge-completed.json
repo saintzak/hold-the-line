@@ -9,8 +9,8 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000012000,
-  "speakingUntilMs": 1700000029320,
-  "pendingEndAtMs": 1700000044060,
+  "speakingUntilMs": 1700000029700,
+  "pendingEndAtMs": 1700000044440,
   "elapsedMs": 30000,
   "serverNowMs": 1700000030000,
   "panicLevel": 14,
@@ -168,7 +168,7 @@
     {
       "id": "caller-1",
       "speaker": "caller",
-      "text": "Hi I just hydroplaned into the center concrete divider on the bridge—",
+      "text": "Hi I just hydroplaned into the center concrete divider on the bridge...",
       "timestampMs": 0,
       "interrupted": true,
       "streaming": false,
@@ -176,7 +176,7 @@
       "audioEndEstimated": false,
       "interruptedAfterMs": 3100,
       "interruptedAtMs": 3100,
-      "unspokenText": "and my engine died in the fast lane and trucks are flying past in the fog I am taking my seatbelt off to check the bumper and wave them down—"
+      "unspokenText": "and my engine died in the fast lane and trucks are flying past in the fog I am taking my seatbelt off to check the bumper and wave them down..."
     },
     {
       "id": "disp-2",
@@ -188,11 +188,11 @@
     {
       "id": "caller-3",
       "speaker": "caller",
-      "text": "Northbound Harbor Bridge, Milepost 6—Clicking my seatbelt back in—hazards are flashing! Staying inside with both hands off the door handle.",
+      "text": "Northbound Harbor Bridge, Milepost 6. Clicking my seatbelt back in, hazards are flashing! Staying inside with both hands off the door handle.",
       "timestampMs": 4500,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 12100,
+      "audioEndMs": 12860,
       "audioEndEstimated": true
     },
     {
@@ -205,11 +205,11 @@
     {
       "id": "caller-5",
       "speaker": "caller",
-      "text": "It is 555-0192—please tell me someone is coming to block these lanes!",
+      "text": "It is 555-0192. Please tell me someone is coming to block these lanes!",
       "timestampMs": 9500,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 14060,
+      "audioEndMs": 14440,
       "audioEndEstimated": true
     },
     {
@@ -223,18 +223,18 @@
     {
       "id": "caller-7",
       "speaker": "caller",
-      "text": "Hello?! An eighteen-wheeler just swerved right past my mirror—are you still on the phone?!",
+      "text": "Hello?! An eighteen-wheeler just swerved right past my mirror. Are you still on the phone?!",
       "timestampMs": 24000,
-      "audioEndMs": 29320,
+      "audioEndMs": 29700,
       "audioEndEstimated": true,
       "interrupted": false
     },
     {
       "id": "caller-8",
       "speaker": "caller",
-      "text": "Wait—flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
+      "text": "Wait, flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
       "timestampMs": 30000,
-      "audioEndMs": 39500,
+      "audioEndMs": 39880,
       "audioEndEstimated": true,
       "interrupted": false
     }
@@ -254,7 +254,7 @@
         "passed": true,
         "timestampMs": 3100,
         "timestampLabel": "00:03",
-        "evidence": "Interrupted caller at 00:03: \"Hi I just hydroplaned into the center concrete divider on the bridge—\""
+        "evidence": "Interrupted caller at 00:03: \"Hi I just hydroplaned into the center concrete divider on the bridge...\""
       },
       {
         "id": "location-lock",

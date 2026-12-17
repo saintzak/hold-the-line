@@ -9,8 +9,8 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000015000,
-  "speakingUntilMs": 1700000033080,
-  "pendingEndAtMs": 1700000047820,
+  "speakingUntilMs": 1700000033460,
+  "pendingEndAtMs": 1700000048200,
   "elapsedMs": 33000,
   "serverNowMs": 1700000033000,
   "panicLevel": 14,
@@ -176,7 +176,7 @@
     {
       "id": "caller-1",
       "speaker": "caller",
-      "text": "Oh god please help me the whole stove just went up in flames and the oil popped everywhere—",
+      "text": "Oh god please help me the whole stove just went up in flames and the oil popped everywhere...",
       "timestampMs": 0,
       "interrupted": true,
       "streaming": false,
@@ -196,11 +196,11 @@
     {
       "id": "caller-3",
       "speaker": "caller",
-      "text": "418 Oak Street, Apartment 4B, third floor right off the stairwell—please hurry!",
+      "text": "418 Oak Street, Apartment 4B, third floor right off the stairwell. Please hurry!",
       "timestampMs": 13000,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 17560,
+      "audioEndMs": 17940,
       "audioEndEstimated": true
     },
     {
@@ -214,18 +214,18 @@
     {
       "id": "caller-5",
       "speaker": "caller",
-      "text": "Hello?! Are you still there? The oil is popping higher—do I throw the water or not?!",
+      "text": "Hello?! Are you still there? The oil is popping higher. Do I throw the water or not?!",
       "timestampMs": 27000,
-      "audioEndMs": 33080,
+      "audioEndMs": 33460,
       "audioEndEstimated": true,
       "interrupted": false
     },
     {
       "id": "caller-6",
       "speaker": "caller",
-      "text": "Wait—I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
+      "text": "Wait, I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
       "timestampMs": 33000,
-      "audioEndMs": 43260,
+      "audioEndMs": 43640,
       "audioEndEstimated": true,
       "interrupted": false
     }
@@ -245,7 +245,7 @@
         "passed": true,
         "timestampMs": 11000,
         "timestampLabel": "00:11",
-        "evidence": "Interrupted caller at 00:11: \"Oh god please help me the whole stove just went up in flames and the oil popped everywhere—\""
+        "evidence": "Interrupted caller at 00:11: \"Oh god please help me the whole stove just went up in flames and the oil popped everywhere...\""
       },
       {
         "id": "location-lock",

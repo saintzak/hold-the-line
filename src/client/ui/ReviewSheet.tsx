@@ -44,7 +44,6 @@ export function ReviewSheet({
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-plane-1">
-      {/* Header: Plain outcome text, no SaaS green pill (I-5 & I-6) */}
       <div
         data-hairline
         className="flex flex-wrap items-center justify-between gap-3 border-b border-hairline px-5 py-3.5"

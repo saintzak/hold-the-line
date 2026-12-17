@@ -644,7 +644,7 @@ export function applyDispatcherPrompt(
   );
   const deterministicReply =
     missingInDeterministic.length > 0
-      ? `${missingInDeterministic.join(", ")}—${deterministicBase}`
+      ? `${missingInDeterministic.join(", ")}. ${deterministicBase}`
       : deterministicBase;
 
   state.speakingUntilMs = nowMs + estimateSpeechDurationMs(deterministicReply);
@@ -1011,7 +1011,7 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
 
   if (idleMs >= IDLE_HANGUP_MS && state.activeCallerTurnId === null) {
     const closingLine =
-      "Are you still there?! Nobody is answering—I am hanging up and calling back!";
+      "Are you still there?! Nobody is answering, I am hanging up and calling back!";
     const done = completeSession(state, "IDLE_TIMEOUT", nowMs, closingLine);
     const spoken = done.debrief
       ? formatSpokenDebrief(done.debrief, closingLine)

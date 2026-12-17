@@ -9,7 +9,7 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000033000,
-  "speakingUntilMs": 1700000048080,
+  "speakingUntilMs": 1700000048460,
   "pendingEndAtMs": null,
   "elapsedMs": 42000,
   "serverNowMs": 1700000042000,
@@ -25,7 +25,7 @@
       "label": "Exact Location",
       "value": "418 Oak Street, Apartment 4B",
       "unlockedAtMs": 4500,
-      "evidenceQuote": "Devon, stop and listen—what is your exact street address and apartment?"
+      "evidenceQuote": "Devon, stop and listen: what is your exact street address and apartment?"
     },
     "callback": {
       "unlocked": false,
@@ -176,7 +176,7 @@
     {
       "id": "caller-1",
       "speaker": "caller",
-      "text": "Oh god please help me the whole stove just went up in flames and the oil popped—",
+      "text": "Oh god please help me the whole stove just went up in flames and the oil popped...",
       "timestampMs": 0,
       "interrupted": true,
       "streaming": false,
@@ -189,18 +189,18 @@
     {
       "id": "disp-2",
       "speaker": "dispatcher",
-      "text": "Devon, stop and listen—what is your exact street address and apartment?",
+      "text": "Devon, stop and listen: what is your exact street address and apartment?",
       "timestampMs": 4500,
       "interrupted": false
     },
     {
       "id": "caller-3",
       "speaker": "caller",
-      "text": "418 Oak Street, Apartment 4B, third floor right off the stairwell—please hurry!",
+      "text": "418 Oak Street, Apartment 4B, third floor right off the stairwell. Please hurry!",
       "timestampMs": 4500,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 9060,
+      "audioEndMs": 9440,
       "audioEndEstimated": true
     },
     {
@@ -213,11 +213,11 @@
     {
       "id": "caller-5",
       "speaker": "caller",
-      "text": "Okay, okay—dropping the pitcher! Burner is off, I got the big steel pot lid slid over it. Flames stopped shooting up!",
+      "text": "Okay, okay, dropping the pitcher! Burner is off, I got the big steel pot lid slid over it. Flames stopped shooting up!",
       "timestampMs": 14000,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 21980,
+      "audioEndMs": 22360,
       "audioEndEstimated": true
     },
     {
@@ -230,11 +230,11 @@
     {
       "id": "caller-7",
       "speaker": "caller",
-      "text": "It is cooking oil in a deep skillet—nobody else is inside, just thick black smoke near the vent hood.",
+      "text": "It is cooking oil in a deep skillet, nobody else is inside, just thick black smoke near the vent hood.",
       "timestampMs": 23000,
       "interrupted": false,
       "streaming": false,
-      "audioEndMs": 30220,
+      "audioEndMs": 30600,
       "audioEndEstimated": true
     },
     {
@@ -248,9 +248,9 @@
     {
       "id": "caller-9",
       "speaker": "caller",
-      "text": "Hello?! Are you still there? The oil is popping higher—do I throw the water or not?!",
+      "text": "Hello?! Are you still there? The oil is popping higher. Do I throw the water or not?!",
       "timestampMs": 42000,
-      "audioEndMs": 48080,
+      "audioEndMs": 48460,
       "audioEndEstimated": true,
       "interrupted": false
     }

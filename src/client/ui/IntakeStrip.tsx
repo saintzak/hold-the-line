@@ -24,7 +24,6 @@ export function IntakeStrip({ phase, slots }: IntakeStripProps) {
               index < slots.length - 1 ? "border-r border-hairline" : ""
             } ${index >= 2 ? "border-t border-hairline sm:border-t-0" : ""}`}
           >
-            {/* A-2: Caution on left rule ONLY (no amber value text) */}
             {isCaution && (
               <span
                 aria-hidden="true"
