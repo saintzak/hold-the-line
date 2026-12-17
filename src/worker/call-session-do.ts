@@ -184,6 +184,20 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
   }
 
+  private async purgeExpiredSession(): Promise<void> {
+    for (const socket of this.ctx.getWebSockets("board")) {
+      try {
+        socket.close(4404, "Session expired");
+      } catch {
+        // Ignore already closed board socket
+      }
+    }
+    this.ctx.storage.sql.exec("DELETE FROM session_state;");
+    this.ctx.storage.sql.exec("DELETE FROM session_meta;");
+    this.stateCache = null;
+    await this.ctx.storage.deleteAlarm();
+  }
+
   private async releaseLiveLease(durationMs: number): Promise<void> {
     const leaseId = this.getActiveLeaseId();
     if (!leaseId) return;
@@ -233,6 +247,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     );
     this.saveState(created);
     this.broadcastSnapshot(created);
+    await this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS);
     return { ok: true, snapshot: created };
   }
 
@@ -630,6 +645,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       );
       this.saveState(next);
       this.broadcastSnapshot(next);
+      this.ctx.waitUntil(
+        this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS)
+      );
       return;
     }
 
@@ -647,7 +665,6 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         this.closeAllRelaySockets(1000, "Board reset");
         this.ctx.waitUntil(this.releaseLiveLease(done.elapsedMs));
       }
-      this.ctx.waitUntil(this.ctx.storage.deleteAlarm());
       const nextScenario = msg.scenarioId
         ? getScenario(msg.scenarioId).id
         : current.scenarioId;
@@ -660,6 +677,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       );
       this.saveState(next);
       this.broadcastSnapshot(next);
+      this.ctx.waitUntil(
+        this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS)
+      );
       return;
     }
 
@@ -747,18 +767,19 @@ export class CallSessionDO extends DurableObject<AppEnv> {
   async alarm(): Promise<void> {
     const current = this.loadState();
 
-    if (current.status === "COMPLETED" && current.pendingEndAtMs === null) {
-      for (const socket of this.ctx.getWebSockets("board")) {
-        try {
-          socket.close(4404, "Session expired");
-        } catch {
-          // Ignore already closed board socket
-        }
+    if (current.status === "IDLE") {
+      const nowMs = Date.now();
+      const lastActivityMs = current.lastActivityAtMs ?? nowMs;
+      if (nowMs - lastActivityMs >= RETENTION_PURGE_MS - 60_000) {
+        await this.purgeExpiredSession();
+        return;
       }
-      this.ctx.storage.sql.exec("DELETE FROM session_state;");
-      this.ctx.storage.sql.exec("DELETE FROM session_meta;");
-      this.stateCache = null;
-      await this.ctx.storage.deleteAlarm();
+      await this.ctx.storage.setAlarm(lastActivityMs + RETENTION_PURGE_MS);
+      return;
+    }
+
+    if (current.status === "COMPLETED" && current.pendingEndAtMs === null) {
+      await this.purgeExpiredSession();
       return;
     }
 

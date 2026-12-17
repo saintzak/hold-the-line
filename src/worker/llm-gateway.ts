@@ -5,11 +5,24 @@ export interface LlmGatewayEnv {
   GEMINI_API_KEY?: string;
 }
 
+export const STREAM_TOTAL_TIMEOUT_MS = 8_000;
+const GROQ_TTFT_TIMEOUT_MS = 1_200;
+const GEMINI_TTFT_TIMEOUT_MS = 2_000;
 const PROVIDER_COOLDOWN_MS = 60_000;
 const providerCooldowns = {
   groqUntil: 0,
   geminiUntil: 0
 };
+
+function shouldCooldownStatus(status: number): boolean {
+  return (
+    status === 401 ||
+    status === 403 ||
+    status === 404 ||
+    status === 429 ||
+    status >= 500
+  );
+}
 
 export function resetProviderCooldowns(): void {
   providerCooldowns.groqUntil = 0;
@@ -69,6 +82,8 @@ async function tryGroqStream(
   apiKey: string,
   plan: CallerTurnPlan,
   signal: AbortSignal,
+  ttftTimeoutMs: number,
+  totalTimeoutMs: number,
   emitPrefixOnce: () => void,
   onToken: (token: string, last: boolean) => void
 ): Promise<boolean> {
@@ -76,14 +91,21 @@ async function tryGroqStream(
     return false;
   }
 
-  const ttftController = new AbortController();
-  const combinedSignal = AbortSignal.any([signal, ttftController.signal]);
+  const streamController = new AbortController();
+  const combinedSignal = AbortSignal.any([signal, streamController.signal]);
   let receivedFirstToken = false;
   const ttftTimer = setTimeout(() => {
     if (!receivedFirstToken) {
-      ttftController.abort();
+      streamController.abort();
     }
-  }, 1200);
+  }, ttftTimeoutMs);
+  const totalTimer = setTimeout(() => {
+    streamController.abort();
+  }, totalTimeoutMs);
+  const clearTimers = () => {
+    clearTimeout(ttftTimer);
+    clearTimeout(totalTimer);
+  };
 
   try {
     const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
@@ -106,8 +128,8 @@ async function tryGroqStream(
     });
 
     if (!res.ok || !res.body) {
-      clearTimeout(ttftTimer);
-      if (res.status === 429 || res.status >= 500) {
+      clearTimers();
+      if (shouldCooldownStatus(res.status)) {
         providerCooldowns.groqUntil = Date.now() + PROVIDER_COOLDOWN_MS;
       }
       return false;
@@ -129,7 +151,7 @@ async function tryGroqStream(
         if (!line.startsWith("data:")) continue;
         const payload = line.slice(5).trim();
         if (payload === "[DONE]") {
-          clearTimeout(ttftTimer);
+          clearTimers();
           if (receivedFirstToken) {
             onToken("", true);
           }
@@ -154,14 +176,14 @@ async function tryGroqStream(
       }
     }
 
-    clearTimeout(ttftTimer);
+    clearTimers();
     if (receivedFirstToken) {
       onToken("", true);
       return true;
     }
     return false;
   } catch {
-    clearTimeout(ttftTimer);
+    clearTimers();
     if (receivedFirstToken && !signal.aborted) {
       onToken("", true);
       return true;
@@ -174,6 +196,8 @@ async function tryGeminiStream(
   apiKey: string,
   plan: CallerTurnPlan,
   signal: AbortSignal,
+  ttftTimeoutMs: number,
+  totalTimeoutMs: number,
   emitPrefixOnce: () => void,
   onToken: (token: string, last: boolean) => void
 ): Promise<boolean> {
@@ -181,14 +205,21 @@ async function tryGeminiStream(
     return false;
   }
 
-  const ttftController = new AbortController();
-  const combinedSignal = AbortSignal.any([signal, ttftController.signal]);
+  const streamController = new AbortController();
+  const combinedSignal = AbortSignal.any([signal, streamController.signal]);
   let receivedFirstToken = false;
   const ttftTimer = setTimeout(() => {
     if (!receivedFirstToken) {
-      ttftController.abort();
+      streamController.abort();
     }
-  }, 2000);
+  }, ttftTimeoutMs);
+  const totalTimer = setTimeout(() => {
+    streamController.abort();
+  }, totalTimeoutMs);
+  const clearTimers = () => {
+    clearTimeout(ttftTimer);
+    clearTimeout(totalTimer);
+  };
 
   try {
     const endpoint =
@@ -212,8 +243,8 @@ async function tryGeminiStream(
     });
 
     if (!res.ok || !res.body) {
-      clearTimeout(ttftTimer);
-      if (res.status === 429 || res.status >= 500) {
+      clearTimers();
+      if (shouldCooldownStatus(res.status)) {
         providerCooldowns.geminiUntil = Date.now() + PROVIDER_COOLDOWN_MS;
       }
       return false;
@@ -256,14 +287,14 @@ async function tryGeminiStream(
       }
     }
 
-    clearTimeout(ttftTimer);
+    clearTimers();
     if (receivedFirstToken) {
       onToken("", true);
       return true;
     }
     return false;
   } catch {
-    clearTimeout(ttftTimer);
+    clearTimers();
     if (receivedFirstToken && !signal.aborted) {
       onToken("", true);
       return true;
@@ -300,10 +331,15 @@ export async function streamCallerReply(params: {
   env: LlmGatewayEnv;
   signal: AbortSignal;
   chunkDelayMs?: number;
+  ttftTimeoutMs?: number;
+  totalTimeoutMs?: number;
   onToken: (token: string, last: boolean) => void;
 }): Promise<"groq" | "gemini" | "scripted-fallback"> {
   const { plan, env, signal, onToken } = params;
   const chunkDelayMs = params.chunkDelayMs ?? 30;
+  const totalTimeoutMs = params.totalTimeoutMs ?? STREAM_TOTAL_TIMEOUT_MS;
+  const groqTtftMs = params.ttftTimeoutMs ?? GROQ_TTFT_TIMEOUT_MS;
+  const geminiTtftMs = params.ttftTimeoutMs ?? GEMINI_TTFT_TIMEOUT_MS;
   let prefixEmitted = false;
 
   const emitPrefixOnce = () => {
@@ -320,6 +356,8 @@ export async function streamCallerReply(params: {
       env.GROQ_API_KEY.trim(),
       plan,
       signal,
+      groqTtftMs,
+      totalTimeoutMs,
       emitPrefixOnce,
       onToken
     );
@@ -331,6 +369,8 @@ export async function streamCallerReply(params: {
       env.GEMINI_API_KEY.trim(),
       plan,
       signal,
+      geminiTtftMs,
+      totalTimeoutMs,
       emitPrefixOnce,
       onToken
     );
