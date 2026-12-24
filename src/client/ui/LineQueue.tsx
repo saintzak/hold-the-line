@@ -38,6 +38,17 @@ function formatDisplayPhone(raw: string): string {
   return raw;
 }
 
+const JUDGE_CODE_STORAGE_KEY = "htl_judge_access_code";
+
+function readStoredJudgeCode(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(JUDGE_CODE_STORAGE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
 export function LineQueue({
   config,
   snapshot,
@@ -50,11 +61,25 @@ export function LineQueue({
   webrtcBusy,
   errorMessage
 }: LineQueueProps) {
-  const [accessCode, setAccessCode] = useState("");
+  const [accessCode, setAccessCode] = useState(readStoredJudgeCode);
   const [outboundPhone, setOutboundPhone] = useState("");
   const [callingOutbound, setCallingOutbound] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedPhone, setCopiedPhone] = useState(false);
+
+  function updateAccessCode(next: string) {
+    setAccessCode(next);
+    if (typeof window === "undefined") return;
+    try {
+      if (next) {
+        window.localStorage.setItem(JUDGE_CODE_STORAGE_KEY, next);
+      } else {
+        window.localStorage.removeItem(JUDGE_CODE_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore restricted storage
+    }
+  }
 
   const scenarios: ScenarioSummary[] = config?.scenarios ?? [];
 
@@ -388,12 +413,23 @@ export function LineQueue({
             ) : (
               <>
                 <div className="flex items-center justify-between gap-2">
-                  <label
-                    htmlFor="webrtc-access-code"
-                    className="text-xs text-ink-2"
-                  >
-                    Judge access code
-                  </label>
+                  <div className="flex items-center gap-2">
+                    <label
+                      htmlFor="webrtc-access-code"
+                      className="text-xs text-ink-2"
+                    >
+                      Judge access code
+                    </label>
+                    {accessCode.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => updateAccessCode("")}
+                        className="text-xs text-ink-3 underline underline-offset-2 transition hover:text-ink-1"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
                   <span className="font-mono text-xs text-ink-3">
                     WEBRTC READY
                   </span>
@@ -402,7 +438,7 @@ export function LineQueue({
                   id="webrtc-access-code"
                   type="password"
                   value={accessCode}
-                  onChange={(e) => setAccessCode(e.target.value)}
+                  onChange={(e) => updateAccessCode(e.target.value)}
                   placeholder="Enter judge access code"
                   className="w-full rounded-[4px] border border-hairline bg-plane-1 px-3 py-2 font-mono text-sm text-ink-1 placeholder:text-ink-3 focus:border-hairline-strong focus:outline-none"
                 />

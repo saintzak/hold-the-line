@@ -88,13 +88,17 @@ export class LocalConversationRelaySimulator {
   private pttMode = false;
   private readonly onStatus: (status: SimulatorStatus) => void;
   private readonly onEnded: (reason?: string) => void;
+  private readonly onError?: (message: string) => void;
+  private manualDisconnect = false;
 
   constructor(
     onStatus: (status: SimulatorStatus) => void,
-    onEnded: (reason?: string) => void
+    onEnded: (reason?: string) => void,
+    onError?: (message: string) => void
   ) {
     this.onStatus = onStatus;
     this.onEnded = onEnded;
+    this.onError = onError;
   }
 
   private emitStatus(): void {
@@ -130,8 +134,18 @@ export class LocalConversationRelaySimulator {
 
     const socket = new WebSocket(url);
     this.ws = socket;
+    this.manualDisconnect = false;
+    let opened = false;
+    let errorReported = false;
+
+    const reportConnectFailure = () => {
+      if (opened || this.manualDisconnect || errorReported) return;
+      errorReported = true;
+      this.onError?.("Simulator relay could not connect. Please retry.");
+    };
 
     socket.onopen = () => {
+      opened = true;
       playDispatchChime("connect");
       this.send({
         type: "setup",
@@ -178,7 +192,12 @@ export class LocalConversationRelaySimulator {
       }
     };
 
+    socket.onerror = () => {
+      reportConnectFailure();
+    };
+
     socket.onclose = () => {
+      reportConnectFailure();
       this.stopSpeech();
       this.stopMic();
       this.ws = null;
@@ -455,6 +474,7 @@ export class LocalConversationRelaySimulator {
   }
 
   disconnect(playChime = true): void {
+    this.manualDisconnect = true;
     this.stopSpeech();
     this.stopMic();
     this.textBuffer = "";

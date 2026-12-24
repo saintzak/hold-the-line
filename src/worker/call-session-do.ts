@@ -322,6 +322,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const originParam = url.searchParams.get("origin");
       if (originParam) {
         this.setPublicOrigin(originParam);
+      } else if (!this.getPublicOrigin()) {
+        const proto = url.protocol === "http:" ? "http:" : "https:";
+        this.setPublicOrigin(`${proto}//${url.host}`);
       }
       const isRelay = url.pathname.endsWith("/relay");
       const role = isRelay ? "relay" : "board";
@@ -398,6 +401,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       };
       if (body.origin || url.searchParams.get("origin")) {
         this.setPublicOrigin(body.origin ?? url.searchParams.get("origin"));
+      } else if (!this.getPublicOrigin()) {
+        const proto = url.protocol === "http:" ? "http:" : "https:";
+        this.setPublicOrigin(`${proto}//${url.host}`);
       }
       const result = await this.initSession(
         boardId,

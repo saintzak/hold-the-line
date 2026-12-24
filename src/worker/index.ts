@@ -213,9 +213,7 @@ export function buildConversationRelayTwiml(params: {
 }): string {
   const relayUrl = `${params.wsOrigin}/ws/relay?mode=${encodeURIComponent(
     params.mode
-  )}&boardId=${encodeURIComponent(
-    params.boardId
-  )}&origin=${encodeURIComponent(params.httpOrigin)}`;
+  )}&boardId=${encodeURIComponent(params.boardId)}`;
   const actionUrl = `${
     params.httpOrigin
   }/api/twilio/connect-action?leaseId=${encodeURIComponent(params.leaseId)}`;

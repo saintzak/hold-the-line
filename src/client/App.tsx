@@ -103,13 +103,36 @@ const SCENARIO_ORDER: ScenarioId[] = [
   "lost-child-redwood"
 ];
 
+export const JUDGE_CODE_STORAGE_KEY = "htl_judge_access_code";
+
+function readBootstrapQueryCode(): string | null {
+  if (typeof window === "undefined") return null;
+  const code = new URLSearchParams(window.location.search).get("code")?.trim();
+  return code || null;
+}
+
 function LiveConsole() {
   const simRef = useRef<LocalConversationRelaySimulator | null>(null);
   const webrtcDeviceRef = useRef<VoiceDeviceLike | null>(null);
   const webrtcCallRef = useRef<VoiceCallLike | null>(null);
+  const phaseRef = useRef<"IDLE" | "ACTIVE" | "COMPLETED">("IDLE");
 
-  const userPickedModeRef = useRef(false);
-  const [idleMode, setIdleMode] = useState<IdleChannelMode>("sim");
+  const bootstrapCodeRef = useRef<string | null>(readBootstrapQueryCode());
+  const userPickedModeRef = useRef(bootstrapCodeRef.current !== null);
+  const [idleMode, setIdleMode] = useState<IdleChannelMode>(() => {
+    if (bootstrapCodeRef.current) {
+      try {
+        window.localStorage.setItem(
+          JUDGE_CODE_STORAGE_KEY,
+          bootstrapCodeRef.current
+        );
+      } catch {
+        // Ignore restricted storage
+      }
+      return "webrtc";
+    }
+    return "sim";
+  });
   const [channelMessage, setChannelMessage] = useState<string | null>(null);
   const [webrtcBusy, setWebrtcBusy] = useState(false);
   const [simStatus, setSimStatus] = useState<SimulatorStatus>({
@@ -120,6 +143,15 @@ function LiveConsole() {
     micListening: false,
     muted: false
   });
+
+  useEffect(() => {
+    const code = bootstrapCodeRef.current;
+    if (!code || typeof window === "undefined") return;
+    bootstrapCodeRef.current = null;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("code");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}${url.hash}`);
+  }, []);
 
   const {
     config,
@@ -146,13 +178,23 @@ function LiveConsole() {
 
   function handleSelectMode(next: IdleChannelMode) {
     userPickedModeRef.current = true;
+    setChannelMessage(null);
+    clearBoardError();
+    if (
+      next === "sim" &&
+      phaseRef.current === "IDLE" &&
+      snapshot.mode !== "sim"
+    ) {
+      sendCommand({ type: "reset", scenarioId: snapshot.scenarioId });
+    }
     setIdleMode(next);
   }
 
   useEffect(() => {
     const sim = new LocalConversationRelaySimulator(
       (nextStatus) => setSimStatus(nextStatus),
-      () => clearLiveCallerTurn()
+      () => clearLiveCallerTurn(),
+      (msg) => setChannelMessage(msg)
     );
     simRef.current = sim;
 
@@ -165,6 +207,7 @@ function LiveConsole() {
 
   const clock = useCallClock(snapshot);
   const phase = derivePhase(snapshot);
+  phaseRef.current = phase;
   const caps = deriveCaps(snapshot.mode, simStatus.sttSupported);
   const scenarios = config?.scenarios ?? [];
 
@@ -190,6 +233,13 @@ function LiveConsole() {
   function handleAnswerSim() {
     setChannelMessage(null);
     clearBoardError();
+    if (snapshot.mode !== "sim") {
+      sendCommand({ type: "reset", scenarioId: snapshot.scenarioId });
+      window.setTimeout(() => {
+        simRef.current?.connect(snapshot.boardId, snapshot.scenarioId);
+      }, 120);
+      return;
+    }
     simRef.current?.connect(snapshot.boardId, snapshot.scenarioId);
   }
 
@@ -247,6 +297,12 @@ function LiveConsole() {
         onDisconnected: () => {
           webrtcCallRef.current = null;
           webrtcDeviceRef.current = null;
+          if (phaseRef.current === "IDLE") {
+            setChannelMessage((prev) =>
+              prev ??
+              "Browser call ended before connecting to caller. Check microphone permissions or retry."
+            );
+          }
         },
         onError: (msg) => setChannelMessage(msg)
       });

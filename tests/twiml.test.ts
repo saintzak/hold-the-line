@@ -42,6 +42,10 @@ describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-wind
     });
 
     expect(xml).not.toContain("welcomeGreeting");
+    expect(xml).toContain(
+      'url="wss://hold-the-line.example/ws/relay?mode=pstn&amp;boardId=board-1234567890abcdef"'
+    );
+    expect(xml).not.toContain("&amp;origin=");
     expect(xml).toContain("<Play>https://hold-the-line.example/audio/ring.mp3</Play>");
     expect(xml).toContain('interruptible="speech"');
     expect(xml).toContain('interruptSensitivity="low"');
