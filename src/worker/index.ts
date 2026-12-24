@@ -5,7 +5,12 @@ import type {
 } from "../shared/protocol";
 import { BudgetGuardDO, type AppEnv } from "./budget-guard-do";
 import { CallSessionDO } from "./call-session-do";
-import { getScenario, SCENARIO_SUMMARIES } from "./scenarios";
+import {
+  getScenario,
+  NARRATOR_SAY_VOICE,
+  SCENARIO_SUMMARIES,
+  voiceForScenario
+} from "./scenarios";
 import {
   constantTimeStringEqual,
   escapeXml,
@@ -17,7 +22,33 @@ import {
 
 export { BudgetGuardDO, CallSessionDO };
 
-const DEFAULT_ELEVENLABS_VOICE = "ZF6FPAbjXT4488VcRRnw-flash_v2_5-1.18_0.45_0.80";
+const SCENARIO_SEQUENCE: ScenarioId[] = [
+  "grease-fire-oak",
+  "bridge-collision-harbor",
+  "lost-child-redwood"
+];
+
+function scenarioForMenuDigit(digit: string): ScenarioId | null {
+  switch (digit) {
+    case "1":
+      return "grease-fire-oak";
+    case "2":
+      return "bridge-collision-harbor";
+    case "3":
+      return "lost-child-redwood";
+    default:
+      return null;
+  }
+}
+
+function nextScenarioAfter(id: ScenarioId): ScenarioId {
+  const idx = SCENARIO_SEQUENCE.indexOf(id);
+  return SCENARIO_SEQUENCE[(idx + 1) % SCENARIO_SEQUENCE.length] ?? "grease-fire-oak";
+}
+
+function narratorSay(text: string): string {
+  return `<Say voice="${escapeXml(NARRATOR_SAY_VOICE)}">${escapeXml(text)}</Say>`;
+}
 
 function generateBoardId(): string {
   const bytes = new Uint8Array(18);
@@ -64,9 +95,7 @@ function xmlResponse(xml: string, status = 200): Response {
 
 function buildDegradedTwiml(message: string): Response {
   return xmlResponse(
-    `<?xml version="1.0" encoding="UTF-8"?><Response><Say>${escapeXml(
-      message
-    )}</Say><Hangup/></Response>`
+    `<?xml version="1.0" encoding="UTF-8"?><Response>${narratorSay(message)}<Hangup/></Response>`
   );
 }
 
@@ -155,7 +184,24 @@ function buildConfigStatus(env: AppEnv): ConfigStatusResponse {
   };
 }
 
-function buildConversationRelayTwiml(params: {
+export function buildInboundMenuTwiml(httpOrigin: string): string {
+  const menuAction = `${httpOrigin}/api/twilio/menu`;
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Gather numDigits="1" timeout="7" action="${escapeXml(menuAction)}" method="POST">
+    ${narratorSay(
+      "Hold the Line, an AI dispatch training simulation. This is not 911. In a real emergency, hang up and dial 911. Press 1 for apartment kitchen fire, 2 for harbor bridge crash, 3 for missing child at redwood park, or 0 to link a web dispatch board."
+    )}
+  </Gather>
+  <Gather numDigits="1" timeout="5" action="${escapeXml(menuAction)}" method="POST">
+    ${narratorSay("Please press 1, 2, 3, or 0 to begin.")}
+  </Gather>
+  ${narratorSay("No selection received. Goodbye.")}
+  <Hangup/>
+</Response>`;
+}
+
+export function buildConversationRelayTwiml(params: {
   httpOrigin: string;
   wsOrigin: string;
   boardId: string;
@@ -167,34 +213,108 @@ function buildConversationRelayTwiml(params: {
 }): string {
   const relayUrl = `${params.wsOrigin}/ws/relay?mode=${encodeURIComponent(
     params.mode
-  )}&boardId=${encodeURIComponent(params.boardId)}`;
+  )}&boardId=${encodeURIComponent(
+    params.boardId
+  )}&origin=${encodeURIComponent(params.httpOrigin)}`;
   const actionUrl = `${
     params.httpOrigin
   }/api/twilio/connect-action?leaseId=${encodeURIComponent(params.leaseId)}`;
-  const greeting =
-    "Hold the Line dispatch simulation. This call is transcribed. You are the 911 dispatcher: press 1 for fire, 2 for medics, 3 for police. Connecting caller now.";
+  const voice = voiceForScenario(params.scenarioId);
   const preamble = params.sayBeforeConnect
-    ? `\n  <Say>${escapeXml(params.sayBeforeConnect)}</Say>`
+    ? `\n  ${narratorSay(params.sayBeforeConnect)}`
     : "";
+  const ringUrl = `${params.httpOrigin}/audio/ring.mp3`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>${preamble}
+  <Play>${escapeXml(ringUrl)}</Play>
   <Connect action="${escapeXml(actionUrl)}">
-    <ConversationRelay url="${escapeXml(relayUrl)}" welcomeGreeting="${escapeXml(
-      greeting
-    )}" welcomeGreetingInterruptible="any" interruptible="speech" dtmfDetection="true" ttsProvider="ElevenLabs" voice="${escapeXml(
-      DEFAULT_ELEVENLABS_VOICE
+    <ConversationRelay url="${escapeXml(
+      relayUrl
+    )}" interruptible="speech" dtmfDetection="true" ttsProvider="ElevenLabs" voice="${escapeXml(
+      voice
     )}" elevenlabsTextNormalization="on" hints="${escapeXml(params.hints)}">
       <Parameter name="boardId" value="${escapeXml(params.boardId)}" />
       <Parameter name="scenarioId" value="${escapeXml(params.scenarioId)}" />
       <Parameter name="mode" value="${escapeXml(params.mode)}" />
       <Parameter name="leaseId" value="${escapeXml(params.leaseId)}" />
+      <Parameter name="origin" value="${escapeXml(params.httpOrigin)}" />
     </ConversationRelay>
   </Connect>
 </Response>`;
 }
 
+export function buildConnectActionTwiml(params: {
+  httpOrigin: string;
+  handoffDataRaw?: string;
+}): string {
+  type HandoffPayload = {
+    reason?: string;
+    scenarioId?: ScenarioId;
+    boardId?: string;
+    mode?: SessionMode;
+    grade?: string;
+    score?: number;
+    tip?: string;
+  };
+  let parsed: HandoffPayload | null = null;
+  if (params.handoffDataRaw) {
+    try {
+      const candidate: unknown = JSON.parse(params.handoffDataRaw);
+      if (candidate && typeof candidate === "object") {
+        parsed = candidate as HandoffPayload;
+      }
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (
+    parsed &&
+    parsed.reason !== "RESET" &&
+    typeof parsed.grade === "string" &&
+    typeof parsed.score === "number"
+  ) {
+    const scenarioId = getScenario(parsed.scenarioId).id;
+    const mode: SessionMode =
+      parsed.mode === "webrtc" || parsed.mode === "outbound" || parsed.mode === "pstn"
+        ? parsed.mode
+        : "pstn";
+    const tipText = parsed.tip?.trim() || "Review the missed checks before calling again.";
+    const postCallUrl = `${
+      params.httpOrigin
+    }/api/twilio/post-call?scenarioId=${encodeURIComponent(
+      scenarioId
+    )}&mode=${encodeURIComponent(mode)}${
+      isValidBoardId(parsed.boardId)
+        ? `&boardId=${encodeURIComponent(parsed.boardId)}`
+        : ""
+    }`;
+
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  ${narratorSay(
+    `Shift complete. Grade ${parsed.grade}, ${Math.round(parsed.score)} out of 100. ${tipText}`
+  )}
+  <Gather numDigits="1" timeout="8" action="${escapeXml(postCallUrl)}" method="POST">
+    ${narratorSay("Press 1 to retry this emergency, or press 2 for the next scenario.")}
+  </Gather>
+  ${narratorSay("Thank you for training with Hold the Line. Goodbye.")}
+  <Hangup/>
+</Response>`;
+  }
+
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${narratorSay(
+    "Simulation line closed. Thank you for training with Hold the Line. Goodbye."
+  )}<Hangup/></Response>`;
+}
+
 export default {
+  async scheduled(_controller: ScheduledController, env: AppEnv): Promise<void> {
+    const guard = getBudgetGuardStub(env);
+    await guard.checkBalanceFloor();
+  },
+
   async fetch(
     request: Request,
     env: AppEnv,
@@ -313,6 +433,22 @@ export default {
           ? undefined
           : await hashCallerId(fromNumber, hmacKey);
 
+      const explicitBoard = url.searchParams.get("boardId") || formParams.boardId;
+      const explicitScenario =
+        url.searchParams.get("scenarioId") || formParams.scenarioId;
+      const { httpOrigin, wsOrigin } = resolvePublicOrigin(request);
+
+      if (!isValidBoardId(explicitBoard)) {
+        const menuPermit = await guard.canAcceptInboundMenu();
+        if (!menuPermit.allowed) {
+          return buildDegradedTwiml(
+            menuPermit.reason ||
+              "Simulation line unavailable. Please watch the demo video or practice in your browser."
+          );
+        }
+        return xmlResponse(buildInboundMenuTwiml(httpOrigin));
+      }
+
       const outboundLeaseId = isOutboundApi
         ? url.searchParams.get("outboundLeaseId")?.trim()
         : undefined;
@@ -341,67 +477,147 @@ export default {
         }
       }
 
-      const explicitBoard = url.searchParams.get("boardId") || formParams.boardId;
-      const explicitScenario =
-        url.searchParams.get("scenarioId") || formParams.scenarioId;
-      const { httpOrigin, wsOrigin } = resolvePublicOrigin(request);
-
-      if (isValidBoardId(explicitBoard)) {
-        const sessionStub = getSessionStub(env, explicitBoard);
-        const initUrl = new URL(request.url);
-        initUrl.pathname = "/init";
-        initUrl.searchParams.set("boardId", explicitBoard);
-        const initRes = await sessionStub.fetch(
-          new Request(initUrl.toString(), {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              scenarioId: explicitScenario
-                ? getScenario(explicitScenario).id
-                : undefined,
-              mode: channel
-            })
-          })
-        );
-        if (!initRes.ok) {
-          await guard.releaseLiveCall(leaseId, 0);
-          return buildDegradedTwiml(
-            "An active call is already connected on this dispatch board."
-          );
-        }
-        const initData = (await initRes.json()) as {
-          snapshot: { scenarioId: ScenarioId };
-        };
-        const scenario = getScenario(initData.snapshot.scenarioId);
-        return xmlResponse(
-          buildConversationRelayTwiml({
-            httpOrigin,
-            wsOrigin,
-            boardId: explicitBoard,
-            scenarioId: scenario.id,
+      const sessionStub = getSessionStub(env, explicitBoard);
+      const initUrl = new URL(request.url);
+      initUrl.pathname = "/init";
+      initUrl.searchParams.set("boardId", explicitBoard);
+      initUrl.searchParams.set("origin", httpOrigin);
+      const initRes = await sessionStub.fetch(
+        new Request(initUrl.toString(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scenarioId: explicitScenario
+              ? getScenario(explicitScenario).id
+              : undefined,
             mode: channel,
-            leaseId,
-            hints: scenario.sttHints
+            origin: httpOrigin
           })
+        })
+      );
+      if (!initRes.ok) {
+        await guard.releaseLiveCall(leaseId, 0);
+        return buildDegradedTwiml(
+          "An active call is already connected on this dispatch board."
+        );
+      }
+      const initData = (await initRes.json()) as {
+        snapshot: { scenarioId: ScenarioId };
+      };
+      const scenario = getScenario(initData.snapshot.scenarioId);
+      return xmlResponse(
+        buildConversationRelayTwiml({
+          httpOrigin,
+          wsOrigin,
+          boardId: explicitBoard,
+          scenarioId: scenario.id,
+          mode: channel,
+          leaseId,
+          hints: scenario.sttHints,
+          sayBeforeConnect:
+            "Hold the Line training call. This is not 911. Press 1 for fire, 2 for medics, 3 for patrol."
+        })
+      );
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/twilio/menu") {
+      const rawBody = await request.text();
+      const formParams = parseFormEncoded(rawBody);
+      const authToken = env.TWILIO_AUTH_TOKEN?.trim();
+
+      if (authToken) {
+        const sig = request.headers.get("X-Twilio-Signature");
+        const { httpOrigin } = resolvePublicOrigin(request);
+        const signedUrl = `${httpOrigin}${url.pathname}${url.search}`;
+        const valid = await validateTwilioSignature(
+          authToken,
+          sig,
+          signedUrl,
+          formParams
+        );
+        if (!valid) {
+          return new Response("Invalid Twilio signature", { status: 403 });
+        }
+      }
+
+      const { httpOrigin, wsOrigin } = resolvePublicOrigin(request);
+      const digit = (formParams.Digits || "").trim();
+
+      if (digit === "0") {
+        const linkAction = `${httpOrigin}/api/twilio/link-board`;
+        return xmlResponse(`<?xml version="1.0" encoding="UTF-8"?>
+<Response>
+  <Gather numDigits="6" timeout="8" finishOnKey="#" action="${escapeXml(
+    linkAction
+  )}" method="POST">
+    ${narratorSay("Enter your six digit dispatch board code now.")}
+  </Gather>
+  ${narratorSay("No code received. Goodbye.")}
+  <Hangup/>
+</Response>`);
+      }
+
+      const chosenScenarioId = scenarioForMenuDigit(digit);
+      if (!chosenScenarioId) {
+        return buildDegradedTwiml(
+          "Invalid selection. Please call back and press 1, 2, 3, or 0. Goodbye."
         );
       }
 
-      const linkAction = `${httpOrigin}/api/twilio/link-board?leaseId=${encodeURIComponent(
-        leaseId
-      )}`;
-      const skipAction = `${httpOrigin}/api/twilio/link-board?skip=1&leaseId=${encodeURIComponent(
-        leaseId
-      )}`;
-      const gatherTwiml = `<?xml version="1.0" encoding="UTF-8"?>
-<Response>
-  <Gather numDigits="6" timeout="6" finishOnKey="#" action="${escapeXml(
-    linkAction
-  )}" method="POST">
-    <Say>Hold the Line dispatch simulation. Enter your six digit board code, or press pound to start a solo shift.</Say>
-  </Gather>
-  <Redirect method="POST">${escapeXml(skipAction)}</Redirect>
-</Response>`;
-      return xmlResponse(gatherTwiml);
+      const guard = getBudgetGuardStub(env);
+      const hmacKey = resolveHmacKey(env) || "local-dev-hash-key";
+      const fromNumber = formParams.From || "anonymous";
+      const callerHash = await hashCallerId(fromNumber, hmacKey);
+      const leaseId =
+        formParams.CallSid || `lease-${generateBoardId().slice(0, 12)}`;
+      const permit = await guard.checkAndAcquireLiveCall({
+        leaseId,
+        channel: "pstn",
+        callerHash
+      });
+      if (!permit.allowed) {
+        return buildDegradedTwiml(
+          permit.reason ||
+            "Simulation line unavailable. Please watch the demo video or practice in your browser."
+        );
+      }
+
+      const boardId = generateBoardId();
+      const sessionStub = getSessionStub(env, boardId);
+      const initUrl = new URL(request.url);
+      initUrl.pathname = "/init";
+      initUrl.searchParams.set("boardId", boardId);
+      initUrl.searchParams.set("origin", httpOrigin);
+      const initRes = await sessionStub.fetch(
+        new Request(initUrl.toString(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scenarioId: chosenScenarioId,
+            mode: "pstn",
+            origin: httpOrigin
+          })
+        })
+      );
+      if (!initRes.ok) {
+        await guard.releaseLiveCall(leaseId, 0);
+        return buildDegradedTwiml(
+          "Unable to start dispatch board. Please try again shortly."
+        );
+      }
+
+      const scenario = getScenario(chosenScenarioId);
+      return xmlResponse(
+        buildConversationRelayTwiml({
+          httpOrigin,
+          wsOrigin,
+          boardId,
+          scenarioId: scenario.id,
+          mode: "pstn",
+          leaseId,
+          hints: scenario.sttHints
+        })
+      );
     }
 
     if (request.method === "POST" && url.pathname === "/api/twilio/link-board") {
@@ -425,17 +641,29 @@ export default {
       }
 
       const guard = getBudgetGuardStub(env);
+      const hmacKey = resolveHmacKey(env) || "local-dev-hash-key";
+      const fromNumber = formParams.From || "anonymous";
+      const callerHash = await hashCallerId(fromNumber, hmacKey);
       const leaseId =
         url.searchParams.get("leaseId") ||
         formParams.CallSid ||
         `lease-${generateBoardId().slice(0, 12)}`;
-      const digits = (formParams.Digits || "").trim();
-      const skipped =
-        url.searchParams.get("skip") === "1" || digits === "" || digits === "#";
+      const permit = await guard.checkAndAcquireLiveCall({
+        leaseId,
+        channel: "pstn",
+        callerHash
+      });
+      if (!permit.allowed) {
+        return buildDegradedTwiml(
+          permit.reason ||
+            "Simulation line unavailable. Please watch the demo video or practice in your browser."
+        );
+      }
 
+      const digits = (formParams.Digits || "").trim();
       let boardId: string | null = null;
       let matchedLink = false;
-      if (!skipped && /^\d{6}$/.test(digits)) {
+      if (/^\d{6}$/.test(digits)) {
         const resolved = await guard.resolveBoardLink(digits);
         if (resolved) {
           boardId = resolved.boardId;
@@ -443,26 +671,28 @@ export default {
         }
       }
 
-      const sayBeforeConnect =
-        !skipped && !matchedLink
-          ? "Board code not found. Starting a solo shift."
-          : undefined;
+      const sayBeforeConnect = !matchedLink
+        ? "Board code not found. Starting apartment kitchen fire."
+        : "Dispatch board linked. Connecting caller now.";
 
       if (!boardId) {
         boardId = generateBoardId();
       }
 
+      const { httpOrigin, wsOrigin } = resolvePublicOrigin(request);
       const sessionStub = getSessionStub(env, boardId);
       const initUrl = new URL(request.url);
       initUrl.pathname = "/init";
       initUrl.searchParams.set("boardId", boardId);
+      initUrl.searchParams.set("origin", httpOrigin);
       const initRes = await sessionStub.fetch(
         new Request(initUrl.toString(), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             scenarioId: matchedLink ? undefined : "grease-fire-oak",
-            mode: "pstn"
+            mode: "pstn",
+            origin: httpOrigin
           })
         })
       );
@@ -476,7 +706,6 @@ export default {
       const initData = (await initRes.json()) as {
         snapshot: { scenarioId: ScenarioId };
       };
-      const { httpOrigin, wsOrigin } = resolvePublicOrigin(request);
       const scenario = getScenario(initData.snapshot.scenarioId);
       return xmlResponse(
         buildConversationRelayTwiml({
@@ -524,9 +753,154 @@ export default {
         );
       }
 
+      const { httpOrigin } = resolvePublicOrigin(request);
       return xmlResponse(
-        `<?xml version="1.0" encoding="UTF-8"?><Response><Say>Simulation line closed. Thank you for testing Hold the Line. Goodbye.</Say><Hangup/></Response>`
+        buildConnectActionTwiml({
+          httpOrigin,
+          handoffDataRaw: formParams.HandoffData
+        })
       );
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/twilio/post-call") {
+      const rawBody = await request.text();
+      const formParams = parseFormEncoded(rawBody);
+      const authToken = env.TWILIO_AUTH_TOKEN?.trim();
+      if (authToken) {
+        const sig = request.headers.get("X-Twilio-Signature");
+        const { httpOrigin } = resolvePublicOrigin(request);
+        const signedUrl = `${httpOrigin}${url.pathname}${url.search}`;
+        const valid = await validateTwilioSignature(
+          authToken,
+          sig,
+          signedUrl,
+          formParams
+        );
+        if (!valid) {
+          return new Response("Invalid Twilio signature", { status: 403 });
+        }
+      }
+
+      const digit = (formParams.Digits || "").trim();
+      const currentScenarioId = getScenario(
+        url.searchParams.get("scenarioId") || undefined
+      ).id;
+      const targetScenarioId =
+        digit === "1"
+          ? currentScenarioId
+          : digit === "2"
+            ? nextScenarioAfter(currentScenarioId)
+            : null;
+      if (!targetScenarioId) {
+        return buildDegradedTwiml(
+          "Thank you for training with Hold the Line. Goodbye."
+        );
+      }
+
+      const modeParam = url.searchParams.get("mode");
+      const channel: "pstn" | "webrtc" | "outbound" =
+        modeParam === "webrtc" || modeParam === "outbound" || modeParam === "pstn"
+          ? modeParam
+          : "pstn";
+
+      const guard = getBudgetGuardStub(env);
+      const hmacKey = resolveHmacKey(env) || "local-dev-hash-key";
+      const fromNumber = formParams.From || "anonymous";
+      const callerHash =
+        channel === "outbound"
+          ? undefined
+          : await hashCallerId(fromNumber, hmacKey);
+      const leaseId = `${formParams.CallSid || generateBoardId().slice(0, 12)}-r${Date.now()}`;
+      const permit = await guard.checkAndAcquireLiveCall({
+        leaseId,
+        channel,
+        callerHash
+      });
+      if (!permit.allowed) {
+        return buildDegradedTwiml(
+          permit.reason || "Daily live telephony demo minutes exhausted."
+        );
+      }
+
+      const existingBoard = url.searchParams.get("boardId") || undefined;
+      const boardId = isValidBoardId(existingBoard)
+        ? existingBoard
+        : generateBoardId();
+      const { httpOrigin, wsOrigin } = resolvePublicOrigin(request);
+      const sessionStub = getSessionStub(env, boardId);
+      const initUrl = new URL(request.url);
+      initUrl.pathname = "/init";
+      initUrl.searchParams.set("boardId", boardId);
+      initUrl.searchParams.set("origin", httpOrigin);
+      const initRes = await sessionStub.fetch(
+        new Request(initUrl.toString(), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scenarioId: targetScenarioId,
+            mode: channel,
+            origin: httpOrigin
+          })
+        })
+      );
+      if (!initRes.ok) {
+        await guard.releaseLiveCall(leaseId, 0);
+        return buildDegradedTwiml(
+          "Unable to restart dispatch board. Please call back shortly."
+        );
+      }
+
+      const scenario = getScenario(targetScenarioId);
+      return xmlResponse(
+        buildConversationRelayTwiml({
+          httpOrigin,
+          wsOrigin,
+          boardId,
+          scenarioId: scenario.id,
+          mode: channel,
+          leaseId,
+          hints: scenario.sttHints
+        })
+      );
+    }
+
+    if (request.method === "POST" && url.pathname === "/api/twilio/status") {
+      const rawBody = await request.text();
+      const formParams = parseFormEncoded(rawBody);
+      const authToken = env.TWILIO_AUTH_TOKEN?.trim();
+      if (authToken) {
+        const sig = request.headers.get("X-Twilio-Signature");
+        const { httpOrigin } = resolvePublicOrigin(request);
+        const signedUrl = `${httpOrigin}${url.pathname}${url.search}`;
+        const valid = await validateTwilioSignature(
+          authToken,
+          sig,
+          signedUrl,
+          formParams
+        );
+        if (!valid) {
+          return new Response("Invalid Twilio signature", { status: 403 });
+        }
+      }
+
+      const callStatus = (formParams.CallStatus || "").toLowerCase();
+      const callSid = formParams.CallSid;
+      if (
+        callSid &&
+        (callStatus === "completed" ||
+          callStatus === "canceled" ||
+          callStatus === "busy" ||
+          callStatus === "no-answer" ||
+          callStatus === "failed")
+      ) {
+        const duration = Number.parseInt(formParams.CallDuration || "0", 10);
+        const guard = getBudgetGuardStub(env);
+        await guard.releaseLiveCall(
+          callSid,
+          Number.isFinite(duration) ? duration : 0
+        );
+      }
+      return new Response(null, { status: 204 });
     }
 
     if (request.method === "POST" && url.pathname === "/api/twilio/token") {

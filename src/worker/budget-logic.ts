@@ -1,11 +1,21 @@
 export const CALLER_WINDOW_MS = 24 * 60 * 60 * 1000;
-export const MAX_CALLS_PER_CALLER_WINDOW = 6;
+export const MAX_CALLS_PER_CALLER_WINDOW = 3;
 export const MAX_OUTBOUND_PER_DEST_WINDOW = 3;
 export const MAX_CONCURRENT_LIVE_CALLS = 3;
+export const PRE_JUDGING_DAILY_LIVE_SECONDS = 15 * 60;
 export const MAX_DAILY_LIVE_SECONDS = 45 * 60;
+export const JUDGING_START_UTC_MS = Date.UTC(2027, 1, 4, 0, 0, 0);
+export const JUDGING_END_UTC_MS = Date.UTC(2027, 1, 17, 8, 0, 0);
 export const LEASE_TTL_MS = 6 * 60 * 1000;
 export const LINK_CODE_TTL_MS = 6 * 60 * 60 * 1000;
 export const MIN_SAFE_BALANCE_USD = 4.0;
+
+export function getDailyLiveSecondsLimit(nowMs: number): number {
+  if (nowMs >= JUDGING_START_UTC_MS && nowMs <= JUDGING_END_UTC_MS) {
+    return MAX_DAILY_LIVE_SECONDS;
+  }
+  return PRE_JUDGING_DAILY_LIVE_SECONDS;
+}
 
 export interface ActiveCallLease {
   leaseId: string;
@@ -88,7 +98,7 @@ export function evaluateAndAcquireLiveCall(
   store.pruneExpired(params.nowMs);
 
   const dayKey = getUtcDayKey(params.nowMs);
-  if (store.getDailySeconds(dayKey) >= MAX_DAILY_LIVE_SECONDS) {
+  if (store.getDailySeconds(dayKey) >= getDailyLiveSecondsLimit(params.nowMs)) {
     return {
       allowed: false,
       reason: "Daily live telephony demo minutes exhausted."
@@ -148,6 +158,42 @@ export function evaluateAndAcquireLiveCall(
     startedAtMs: params.nowMs
   });
 
+  return { allowed: true };
+}
+
+export function evaluateInboundMenuPermit(
+  store: BudgetStore,
+  params: {
+    balanceOk: boolean;
+    killSwitchActive: boolean;
+    nowMs: number;
+  }
+): LiveCallPermit {
+  if (params.killSwitchActive) {
+    return { allowed: false, reason: "Simulation line paused by kill switch." };
+  }
+  if (!params.balanceOk) {
+    return {
+      allowed: false,
+      reason: "Simulation promotional credit floor reached."
+    };
+  }
+  store.pruneExpired(params.nowMs);
+  if (
+    store.getDailySeconds(getUtcDayKey(params.nowMs)) >=
+    getDailyLiveSecondsLimit(params.nowMs)
+  ) {
+    return {
+      allowed: false,
+      reason: "Daily live telephony demo minutes exhausted."
+    };
+  }
+  if (store.countAllActiveCalls() >= MAX_CONCURRENT_LIVE_CALLS) {
+    return {
+      allowed: false,
+      reason: "All live demo lines are currently busy; please retry shortly."
+    };
+  }
   return { allowed: true };
 }
 

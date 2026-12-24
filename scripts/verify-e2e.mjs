@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -99,6 +99,24 @@ async function main() {
   const baseUrl = `http://127.0.0.1:${port}`;
   const wsBase = `ws://127.0.0.1:${port}`;
   const persistDir = mkdtempSync(join(tmpdir(), "htl-e2e-"));
+  const isolatedEnvPath = join(persistDir, "isolated.env");
+  writeFileSync(
+    isolatedEnvPath,
+    [
+      "TWILIO_ACCOUNT_SID=",
+      "TWILIO_AUTH_TOKEN=",
+      "TWILIO_PHONE_NUMBER=",
+      "TWILIO_TWIML_APP_SID=",
+      "TWILIO_API_KEY_SID=",
+      "TWILIO_API_KEY_SECRET=",
+      "GROQ_API_KEY=",
+      "GEMINI_API_KEY=",
+      "JUDGE_ACCESS_CODE=",
+      "CALLER_HASH_SALT=",
+      "OUTBOUND_ENABLED=false",
+      "KILL_SWITCH=false"
+    ].join("\n")
+  );
   const npxCmd = process.platform === "win32" ? "npx.cmd" : "npx";
 
   const wrangler = spawn(
@@ -111,7 +129,9 @@ async function main() {
       "--port",
       String(port),
       "--persist-to",
-      persistDir
+      persistDir,
+      "--env-file",
+      isolatedEnvPath
     ],
     {
       stdio: ["ignore", "pipe", "pipe"],
@@ -169,7 +189,7 @@ async function main() {
     });
     assert.equal(tokenOffRes.status, 503);
 
-    // 5. Direct PSTN TwiML webhook returns <Gather numDigits="6">
+    // 5. Direct PSTN TwiML webhook returns safety disclaimer + <Gather numDigits="1"> menu
     const twimlGatherRes = await fetch(`${baseUrl}/api/twilio/voice`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -181,8 +201,103 @@ async function main() {
     });
     assert.equal(twimlGatherRes.status, 200);
     const gatherXml = await twimlGatherRes.text();
-    assert.match(gatherXml, /<Gather numDigits="6"/);
-    assert.match(gatherXml, /\/api\/twilio\/link-board/);
+    assert.match(gatherXml, /<Gather numDigits="1"/);
+    assert.match(gatherXml, /This is not 911/);
+    assert.match(gatherXml, /\/api\/twilio\/menu/);
+    assert.match(gatherXml, /<Hangup\/>/);
+
+    // 5b. /api/twilio/menu Digits 1/2/3 return 3 distinct ElevenLabs voices, ring.mp3, and no welcomeGreeting
+    const menuVoices = new Set();
+    for (const [idx, digit] of ["1", "2", "3"].entries()) {
+      const callSid = `CA_E2E_MENU_${idx + 1}`;
+      const menuRes = await fetch(`${baseUrl}/api/twilio/menu`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          From: `+1415555010${idx + 1}`,
+          To: "+14155550100",
+          CallSid: callSid,
+          Digits: digit
+        }).toString()
+      });
+      assert.equal(menuRes.status, 200);
+      const menuXml = await menuRes.text();
+      assert.doesNotMatch(menuXml, /welcomeGreeting/);
+      assert.match(menuXml, /\/audio\/ring\.mp3/);
+      assert.match(menuXml, /<Parameter name="origin"/);
+      const voiceMatch = /voice="([^"]+)"/.exec(menuXml);
+      assert.ok(voiceMatch?.[1], `Menu digit ${digit} missing voice attribute`);
+      menuVoices.add(voiceMatch[1]);
+      // Release lease via /api/twilio/status so concurrent line slots remain clear
+      const relRes = await fetch(`${baseUrl}/api/twilio/status`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          CallSid: callSid,
+          CallStatus: "completed",
+          CallDuration: "5"
+        }).toString()
+      });
+      assert.equal(relRes.status, 204);
+    }
+    assert.equal(menuVoices.size, 3, `Expected 3 distinct voices, got ${menuVoices.size}`);
+
+    // 5c. /api/twilio/connect-action parses HandoffData into Polly narrator debrief + post-call gather
+    const handoffRes = await fetch(
+      `${baseUrl}/api/twilio/connect-action?leaseId=CA_E2E_MENU_1`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          CallSid: "CA_E2E_MENU_1",
+          CallDuration: "65",
+          HandoffData: JSON.stringify({
+            reason: "UNITS_ON_SCENE",
+            scenarioId: "grease-fire-oak",
+            mode: "pstn",
+            grade: "A",
+            score: 80,
+            tip: "Confirm a callback number before ending the call."
+          })
+        }).toString()
+      }
+    );
+    assert.equal(handoffRes.status, 200);
+    const handoffXml = await handoffRes.text();
+    assert.match(handoffXml, /voice="Polly\.Matthew-Neural"/);
+    assert.match(handoffXml, /Grade A, 80 out of 100/);
+    assert.match(handoffXml, /<Gather numDigits="1"/);
+    assert.match(handoffXml, /\/api\/twilio\/post-call/);
+
+    // 5d. /api/twilio/post-call Digits=2 advances to next scenario (bridge-collision-harbor)
+    const postCallRes = await fetch(
+      `${baseUrl}/api/twilio/post-call?scenarioId=grease-fire-oak&mode=pstn`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({
+          From: "+14155550104",
+          CallSid: "CA_E2E_POST_1",
+          Digits: "2"
+        }).toString()
+      }
+    );
+    assert.equal(postCallRes.status, 200);
+    const postCallXml = await postCallRes.text();
+    assert.match(postCallXml, /bridge-collision-harbor/);
+    assert.match(postCallXml, /ZF6FPAbjXT4488VcRRnw-flash_v2_5-1\.15_0\.45_0\.80/);
+
+    // 5e. /api/twilio/status returns 204
+    const statusRes = await fetch(`${baseUrl}/api/twilio/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        CallSid: "CA_E2E_POST_1",
+        CallStatus: "completed",
+        CallDuration: "42"
+      }).toString()
+    });
+    assert.equal(statusRes.status, 204);
 
     // 6. Create board session 1 and run full simulator relay lifecycle + single-relay replacement + reset end
     const sessionRes = await fetch(`${baseUrl}/api/session`, {
@@ -385,13 +500,75 @@ async function main() {
       assert.match(relayXml, /bridge-collision-harbor/);
       assert.match(
         relayXml,
-        /voice="ZF6FPAbjXT4488VcRRnw-flash_v2_5-1\.18_0\.45_0\.80"/
+        /voice="ZF6FPAbjXT4488VcRRnw-flash_v2_5-1\.15_0\.45_0\.80"/
       );
 
       const simRejectedStatus = await expectWsRejected(
         `${wsBase}/ws/relay?mode=sim&boardId=${encodeURIComponent(s2.boardId)}`
       );
       assert.equal(simRejectedStatus, 403);
+
+      // PSTN answering window: hold opening monologue until dispatcher speaks, ignoring early interrupt
+      const pstnRelay = await openWs(
+        `${wsBase}/ws/relay?mode=pstn&boardId=${encodeURIComponent(
+          s2.boardId
+        )}&origin=${encodeURIComponent(baseUrl)}`
+      );
+      try {
+        pstnRelay.ws.send(
+          JSON.stringify({
+            type: "setup",
+            sessionId: "e2e-pstn-session",
+            accountSid: "AC_TEST",
+            callSid: "CA_E2E_PSTN_01",
+            from: "+14155550199",
+            to: "+14155550100",
+            customParameters: {
+              boardId: s2.boardId,
+              scenarioId: "bridge-collision-harbor",
+              mode: "pstn",
+              leaseId: "CA_E2E_PSTN_01",
+              origin: baseUrl
+            }
+          })
+        );
+        await new Promise((r) => setTimeout(r, 350));
+        assert.equal(
+          pstnRelay.messages.some((m) => m.type === "text"),
+          false,
+          "PSTN relay should wait for dispatcher greeting before playing opening monologue"
+        );
+        pstnRelay.ws.send(
+          JSON.stringify({
+            type: "interrupt",
+            utteranceUntilInterrupt: "",
+            durationUntilInterruptMs: 120
+          })
+        );
+        await new Promise((r) => setTimeout(r, 200));
+        const midSnap = await (
+          await fetch(`${baseUrl}/api/session/${s2.boardId}`)
+        ).json();
+        assert.equal(
+          midSnap.snapshot.interruptCount,
+          0,
+          "Interrupt during openingPending window must be ignored"
+        );
+        pstnRelay.ws.send(
+          JSON.stringify({
+            type: "prompt",
+            voicePrompt: "911, what is your emergency?",
+            last: true
+          })
+        );
+        await waitUntil(
+          () => pstnRelay.messages.some((m) => m.type === "text"),
+          5000,
+          "PSTN opening monologue emitted after dispatcher answers"
+        );
+      } finally {
+        pstnRelay.ws.close();
+      }
 
       // Wrong 6-digit code plays "Board code not found" before connecting solo shift
       const badLinkRes = await fetch(
@@ -429,6 +606,24 @@ async function main() {
   const authPort = await getFreePort();
   const authBaseUrl = `http://127.0.0.1:${authPort}`;
   const authPersistDir = mkdtempSync(join(tmpdir(), "htl-e2e-auth-"));
+  const authEnvPath = join(authPersistDir, "isolated.env");
+  writeFileSync(
+    authEnvPath,
+    [
+      "TWILIO_ACCOUNT_SID=",
+      "TWILIO_AUTH_TOKEN=",
+      "TWILIO_PHONE_NUMBER=",
+      "TWILIO_TWIML_APP_SID=",
+      "TWILIO_API_KEY_SID=",
+      "TWILIO_API_KEY_SECRET=",
+      "GROQ_API_KEY=",
+      "GEMINI_API_KEY=",
+      "JUDGE_ACCESS_CODE=hold-line-test-secret-16",
+      "CALLER_HASH_SALT=",
+      "OUTBOUND_ENABLED=false",
+      "KILL_SWITCH=false"
+    ].join("\n")
+  );
   const authWrangler = spawn(
     npxCmd,
     [
@@ -440,8 +635,8 @@ async function main() {
       String(authPort),
       "--persist-to",
       authPersistDir,
-      "--var",
-      "JUDGE_ACCESS_CODE:hold-line-test-secret-16"
+      "--env-file",
+      authEnvPath
     ],
     {
       stdio: ["ignore", "pipe", "pipe"],

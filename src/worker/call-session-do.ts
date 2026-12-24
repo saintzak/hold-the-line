@@ -17,13 +17,17 @@ import {
 import {
   MAX_LLM_TURNS_PER_SESSION,
   appendCallerToken,
+  applyAiFactUnlocks,
   applyDispatcherPrompt,
   applyDtmf,
   applyInterrupt,
   applyTick,
+  beginOpeningMonologueTurn,
+  buildNarratorCoachingTip,
   completeSession,
   createInitialState,
   finalizeCallerTurn,
+  sanitizeDispatcherPrompt,
   startSession,
   type CallerTurnPlan
 } from "./scenario-engine";
@@ -102,6 +106,44 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
   private setPendingTurnFullText(text: string | null): void {
     this.setMeta("pendingTurnFullText", text);
+  }
+
+  private getPublicOrigin(): string | null {
+    return this.getMeta("publicOrigin");
+  }
+
+  private setPublicOrigin(origin: string | null): void {
+    if (!origin) return;
+    if (/^https?:\/\/[^/\s]+$/i.test(origin)) {
+      this.setMeta("publicOrigin", origin);
+    }
+  }
+
+  private getOpeningPendingUntilMs(): number | null {
+    const raw = this.getMeta("openingPendingUntilMs");
+    if (!raw) return null;
+    const parsed = Number.parseInt(raw, 10);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  private setOpeningPendingUntilMs(untilMs: number | null): void {
+    this.setMeta("openingPendingUntilMs", untilMs === null ? null : String(untilMs));
+  }
+
+  private buildHandoffData(
+    state: SessionSnapshot,
+    reason: string
+  ): string {
+    return JSON.stringify({
+      reason,
+      scenarioId: state.scenarioId,
+      boardId: state.boardId,
+      mode: state.mode,
+      grade: state.debrief?.grade ?? "C",
+      score: state.debrief?.totalScore ?? 0,
+      tip: state.debrief ? buildNarratorCoachingTip(state.debrief) : "",
+      escalated: Boolean(state.escalatedAtMs)
+    });
   }
 
   private loadState(
@@ -230,9 +272,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
 
     this.abortActiveGeneration();
-    await this.ctx.storage.deleteAlarm();
     this.setPendingTurnFullText(null);
     this.setActiveLeaseId(null);
+    this.setOpeningPendingUntilMs(null);
     const scenario = getScenario(scenarioId ?? existing?.scenarioId);
     const effectiveLinkCode =
       linkCode && linkCode !== "000000"
@@ -275,6 +317,10 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     if (request.headers.get("Upgrade")?.toLowerCase() === "websocket") {
       if (!this.hasStoredSession()) {
         return new Response("Session not found", { status: 404 });
+      }
+      const originParam = url.searchParams.get("origin");
+      if (originParam) {
+        this.setPublicOrigin(originParam);
       }
       const isRelay = url.pathname.endsWith("/relay");
       const role = isRelay ? "relay" : "board";
@@ -347,7 +393,11 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         scenarioId?: ScenarioId;
         mode?: SessionMode;
         linkCode?: string;
+        origin?: string;
       };
+      if (body.origin || url.searchParams.get("origin")) {
+        this.setPublicOrigin(body.origin ?? url.searchParams.get("origin"));
+      }
       const result = await this.initSession(
         boardId,
         body.linkCode ?? linkCode,
@@ -418,7 +468,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
   private async streamPlanTurn(
     plan: CallerTurnPlan,
     mode: SessionMode,
-    abort: AbortController
+    abort: AbortController,
+    promptReceivedAtMs: number,
+    dispatcherText: string
   ): Promise<void> {
     const hasRemoteLlm = Boolean(
       this.env.GROQ_API_KEY?.trim() || this.env.GEMINI_API_KEY?.trim()
@@ -428,14 +480,36 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     );
     const delayMs = mode === "sim" ? 22 : 0;
     let accumulated = "";
+    let latencyRecorded = false;
 
     await streamCallerReply({
       plan,
       env: this.env,
       signal: abort.signal,
       chunkDelayMs: delayMs,
+      onRevealTags: (keys) => {
+        if (abort.signal.aborted) return;
+        const current = this.loadState();
+        const unlocked = applyAiFactUnlocks(
+          current,
+          keys,
+          dispatcherText,
+          Date.now()
+        );
+        if (unlocked !== current) {
+          this.saveState(unlocked);
+          this.broadcastSnapshot(unlocked);
+        }
+      },
       onToken: (token, last) => {
         if (abort.signal.aborted) return;
+        if (!latencyRecorded && token.length > 0) {
+          latencyRecorded = true;
+          const elapsedLatency = Math.max(0, Date.now() - promptReceivedAtMs);
+          const snap = this.loadState();
+          const nextLatencies = [...(snap.turnLatenciesMs ?? []), elapsedLatency];
+          this.stateCache = { ...snap, turnLatenciesMs: nextLatencies };
+        }
         accumulated += token;
         this.sendRelay({
           type: "text",
@@ -491,6 +565,10 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const paramBoard = msg.customParameters?.boardId;
       const paramScenario = msg.customParameters?.scenarioId;
       const paramLease = msg.customParameters?.leaseId;
+      const paramOrigin = msg.customParameters?.origin;
+      if (paramOrigin) {
+        this.setPublicOrigin(paramOrigin);
+      }
 
       const mode: SessionMode = socketMode;
 
@@ -514,11 +592,23 @@ export class CallSessionDO extends DurableObject<AppEnv> {
             ? getScenario(paramScenario).id
             : prev.scenarioId
       };
+      const deferOpening = mode !== "sim";
       const { state, openingMonologue, turnId } = startSession(
         base,
         mode,
-        Date.now()
+        Date.now(),
+        { deferOpening }
       );
+      if (deferOpening) {
+        this.setPendingTurnFullText(null);
+        this.setOpeningPendingUntilMs(Date.now() + 2800);
+        this.saveState(state);
+        this.broadcastSnapshot(state);
+        this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + 1000));
+        return;
+      }
+
+      this.setOpeningPendingUntilMs(null);
       this.setPendingTurnFullText(openingMonologue);
       this.saveState(state);
       this.broadcastSnapshot(state);
@@ -533,6 +623,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
 
     if (msg.type === "interrupt") {
+      if (this.getOpeningPendingUntilMs() !== null) {
+        return;
+      }
       this.abortActiveGeneration();
       const current = this.loadState();
       const durationMs =
@@ -556,6 +649,20 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const updated = applyDtmf(current, msg.digit, Date.now());
       this.saveState(updated);
       this.broadcastSnapshot(updated);
+      const publicOrigin = this.getPublicOrigin();
+      if (
+        updated.dtmfLog.length > current.dtmfLog.length &&
+        current.mode !== "sim" &&
+        publicOrigin
+      ) {
+        this.sendRelay({
+          type: "play",
+          source: `${publicOrigin}/audio/radio-dispatch.mp3`,
+          loop: 1,
+          preemptible: true,
+          interruptible: true
+        });
+      }
       return;
     }
 
@@ -563,6 +670,38 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       if (!msg.last) {
         return;
       }
+      if (this.getOpeningPendingUntilMs() !== null) {
+        this.setOpeningPendingUntilMs(null);
+        const nowMs = Date.now();
+        const current = this.loadState();
+        const answered = sanitizeDispatcherPrompt(msg.voicePrompt);
+        if (answered.length > 0) {
+          current.transcript.push({
+            id: `disp-${current.transcript.length + 1}`,
+            speaker: "dispatcher",
+            text: answered,
+            timestampMs: Math.max(0, nowMs - (current.startedAtMs ?? nowMs)),
+            interrupted: false
+          });
+        }
+        const begun = beginOpeningMonologueTurn(current, nowMs);
+        this.setPendingTurnFullText(begun.openingMonologue);
+        this.saveState(begun.state);
+        this.broadcastSnapshot(begun.state);
+
+        const abort = new AbortController();
+        this.activeGenerationAbort = abort;
+        this.ctx.waitUntil(
+          this.streamOpeningMonologue(
+            begun.turnId,
+            begun.openingMonologue,
+            begun.state.mode,
+            abort
+          )
+        );
+        return;
+      }
+      const promptReceivedAtMs = Date.now();
       this.abortActiveGeneration();
       this.setPendingTurnFullText(null);
       const current = this.loadState();
@@ -577,10 +716,11 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         return;
       }
 
+      const cleanedPrompt = sanitizeDispatcherPrompt(msg.voicePrompt);
       const { state, plan } = applyDispatcherPrompt(
         current,
-        msg.voicePrompt,
-        Date.now()
+        cleanedPrompt,
+        promptReceivedAtMs
       );
       this.saveState(state);
       this.broadcastSnapshot(state);
@@ -588,7 +728,15 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       if (plan) {
         const abort = new AbortController();
         this.activeGenerationAbort = abort;
-        this.ctx.waitUntil(this.streamPlanTurn(plan, state.mode, abort));
+        this.ctx.waitUntil(
+          this.streamPlanTurn(
+            plan,
+            state.mode,
+            abort,
+            promptReceivedAtMs,
+            cleanedPrompt
+          )
+        );
       }
       return;
     }
@@ -688,15 +836,13 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         return;
       }
       this.abortActiveGeneration();
+      this.setOpeningPendingUntilMs(null);
       const done = completeSession(current, "MANUAL_END", Date.now());
       this.saveState(done);
       this.broadcastSnapshot(done);
       this.sendRelay({
         type: "end",
-        handoffData: JSON.stringify({
-          reason: "MANUAL_END",
-          score: done.debrief?.totalScore ?? 0
-        })
+        handoffData: this.buildHandoffData(done, "MANUAL_END")
       });
       this.ctx.waitUntil(this.releaseLiveLease(done.elapsedMs));
       this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS));
@@ -765,7 +911,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
   }
 
   async alarm(): Promise<void> {
-    const current = this.loadState();
+    let current = this.loadState();
 
     if (current.status === "IDLE") {
       const nowMs = Date.now();
@@ -783,13 +929,50 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       return;
     }
 
+    const openingUntilMs = this.getOpeningPendingUntilMs();
+    if (current.status === "ACTIVE" && openingUntilMs !== null) {
+      const nowMs = Date.now();
+      if (nowMs >= openingUntilMs) {
+        this.setOpeningPendingUntilMs(null);
+        const begun = beginOpeningMonologueTurn(current, nowMs);
+        current = begun.state;
+        this.setPendingTurnFullText(begun.openingMonologue);
+        this.saveState(current);
+        this.broadcastSnapshot(current);
+        const abort = new AbortController();
+        this.activeGenerationAbort = abort;
+        this.ctx.waitUntil(
+          this.streamOpeningMonologue(
+            begun.turnId,
+            begun.openingMonologue,
+            current.mode,
+            abort
+          )
+        );
+      }
+      await this.ctx.storage.setAlarm(Date.now() + 1000);
+      return;
+    }
+
     const outcome = applyTick(current, Date.now());
     if (outcome.changed) {
       this.saveState(outcome.state);
       this.broadcastSnapshot(outcome.state);
     }
 
+    const publicOrigin = this.getPublicOrigin();
+    if (outcome.playSfx === "siren" && current.mode !== "sim" && publicOrigin) {
+      this.sendRelay({
+        type: "play",
+        source: `${publicOrigin}/audio/siren-approach.mp3`,
+        loop: 1,
+        preemptible: true,
+        interruptible: true
+      });
+    }
+
     if (outcome.unpromptedSpeech) {
+      this.abortActiveGeneration();
       const spoken = normalizeForSpeech(outcome.unpromptedSpeech.text);
       this.setPendingTurnFullText(spoken);
       this.sendRelay({
@@ -811,11 +994,10 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.abortActiveGeneration();
       this.sendRelay({
         type: "end",
-        handoffData: JSON.stringify({
-          reason: outcome.state.completionReason,
-          score: outcome.state.debrief?.totalScore ?? 0,
-          grade: outcome.state.debrief?.grade ?? "C"
-        })
+        handoffData: this.buildHandoffData(
+          outcome.state,
+          outcome.state.completionReason ?? "UNITS_ON_SCENE"
+        )
       });
       await this.releaseLiveLease(outcome.state.elapsedMs);
       await this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS);

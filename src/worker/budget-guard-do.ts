@@ -3,11 +3,12 @@ import {
   LEASE_TTL_MS,
   LINK_CODE_TTL_MS,
   MAX_CONCURRENT_LIVE_CALLS,
-  MAX_DAILY_LIVE_SECONDS,
   MIN_SAFE_BALANCE_USD,
   checkRateLimit,
   consumeAuthAttempt,
   evaluateAndAcquireLiveCall,
+  evaluateInboundMenuPermit,
+  getDailyLiveSecondsLimit,
   getUtcDayKey,
   isRateLimited,
   registerBoardLinkSafe,
@@ -443,6 +444,15 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
     });
   }
 
+  async canAcceptInboundMenu(): Promise<LiveCallPermit> {
+    const balance = await this.checkBalanceFloor();
+    return evaluateInboundMenuPermit(this.store, {
+      balanceOk: balance.ok,
+      killSwitchActive: this.env.KILL_SWITCH === "true",
+      nowMs: Date.now()
+    });
+  }
+
   async canMintWebRtcToken(): Promise<LiveCallPermit> {
     if (this.env.KILL_SWITCH === "true") {
       return { allowed: false, reason: "Simulation line paused by kill switch." };
@@ -457,7 +467,10 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
 
     const now = Date.now();
     this.store.pruneExpired(now);
-    if (this.store.getDailySeconds(getUtcDayKey(now)) >= MAX_DAILY_LIVE_SECONDS) {
+    if (
+      this.store.getDailySeconds(getUtcDayKey(now)) >=
+      getDailyLiveSecondsLimit(now)
+    ) {
       return {
         allowed: false,
         reason: "Daily live telephony demo minutes exhausted."
