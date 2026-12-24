@@ -318,7 +318,12 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
       "pstn",
       t0
     );
-    const { state: active } = startSession(base, "pstn", t0);
+    let active = startSession(base, "pstn", t0).state;
+    active = applyDispatcherPrompt(
+      active,
+      "Do not throw water, cover it with a lid and turn off the burner.",
+      t0 + 1_000
+    ).state;
     active.activeCallerTurnId = null;
     active.speakingUntilMs = t0 + 18_000;
 
@@ -331,7 +336,7 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     const sevenAfterSpeech = applyTick(duringSpeech.state, t0 + IDLE_HANGUP_MS);
     expect(sevenAfterSpeech.completed).toBe(false);
 
-    // At 9s after speech ended (t0 + 18s + 9s = 27s), first silence prompt fires
+    // At 9s after speech ended (t0 + 18s + 9s = 27s), first post-safety silence prompt fires
     const silenceTick = applyTick(
       sevenAfterSpeech.state,
       t0 + 18_000 + SILENCE_PRESSURE_MS
@@ -346,7 +351,7 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     expect(hangupTick.state.completionReason).toBe("IDLE_TIMEOUT");
   });
 
-  it("enforces hard 5-minute call cap and emits spoken debrief", () => {
+  it("enforces hard 3-minute call cap without caller-voiced grade readout", () => {
     const t0 = 1_700_000_000_000;
     const base = createInitialState(
       "board-test-00000007",
@@ -357,10 +362,92 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     );
     const state = startSession(base, "sim", t0).state;
 
+    expect(MAX_CALL_DURATION_MS).toBe(180_000);
     const capped = applyTick(state, t0 + MAX_CALL_DURATION_MS);
     expect(capped.completed).toBe(true);
     expect(capped.state.completionReason).toBe("MAX_DURATION");
-    expect(capped.unpromptedSpeech?.text).toContain("Grade");
+    expect(capped.unpromptedSpeech?.text).toContain("three-minute limit");
+    expect(capped.unpromptedSpeech?.text).not.toContain("Shift complete. Grade");
+    expect(capped.state.debrief).not.toBeNull();
+  });
+
+  it("never emits contradictory silence prompts after safety directive is unlocked", () => {
+    const checks: Array<{ id: ScenarioId; forbidden: RegExp }> = [
+      { id: "grease-fire-oak", forbidden: /water/i },
+      { id: "bridge-collision-harbor", forbidden: /jump|step out/i },
+      { id: "lost-child-redwood", forbidden: /run|parking lot/i }
+    ];
+
+    for (const check of checks) {
+      const scenario = getScenario(check.id);
+      for (const prompt of scenario.silencePromptsAfterSafety) {
+        expect(prompt).not.toMatch(check.forbidden);
+      }
+    }
+  });
+
+  it("escalates at 25s when safety directive is missing and spikes panic", () => {
+    const t0 = 1_700_000_000_000;
+    let state = startSession(
+      createInitialState(
+        "board-test-00000010",
+        "123456",
+        "grease-fire-oak",
+        "sim",
+        t0
+      ),
+      "sim",
+      t0
+    ).state;
+    state.activeCallerTurnId = null;
+
+    const beforeEsc = applyTick(state, t0 + 24_000);
+    expect(beforeEsc.state.escalatedAtMs).toBeNull();
+
+    const atEsc = applyTick(beforeEsc.state, t0 + 25_000);
+    expect(atEsc.state.escalatedAtMs).toBe(25_000);
+    expect(atEsc.state.panicLevel).toBeGreaterThanOrEqual(96);
+    expect(atEsc.unpromptedSpeech?.text.length).toBeGreaterThan(15);
+    expect(atEsc.state.debrief).toBeNull();
+  });
+
+  it("holds primary unit arrival closing while caller is speaking, up to 6s cap", () => {
+    const t0 = 1_700_000_000_000;
+    let state = startSession(
+      createInitialState(
+        "board-test-00000011",
+        "123456",
+        "grease-fire-oak",
+        "sim",
+        t0
+      ),
+      "sim",
+      t0
+    ).state;
+    state = applyDispatcherPrompt(
+      state,
+      "What is your address? Do not throw water, cover it with a lid.",
+      t0 + 1_000
+    ).state;
+    state = applyDtmf(state, "1", t0 + 2_000);
+    state.activeCallerTurnId = null;
+    state.speakingUntilMs = t0 + 30_000;
+
+    // Unit reaches 100% at t0 + 20_000 while caller is speaking until t0 + 30_000
+    const held = applyTick(state, t0 + 20_000);
+    expect(held.completed).toBe(false);
+    expect(held.state.status).toBe("ACTIVE");
+    expect(held.state.units.find((u) => u.id === "E-14")?.status).toBe("ON_SCENE");
+
+    // Still held at +5s (25s total)
+    const heldFive = applyTick(held.state, t0 + 25_000);
+    expect(heldFive.completed).toBe(false);
+
+    // Released cleanly once 6s arrival wait cap hits (26s total)
+    const released = applyTick(heldFive.state, t0 + 26_000);
+    expect(released.completed).toBe(true);
+    expect(released.state.completionReason).toBe("UNITS_ON_SCENE");
+    expect(released.unpromptedSpeech?.text).not.toContain("Shift complete. Grade");
   });
 
   it("normalizes phone numbers cleanly for speech synthesis", () => {
@@ -504,8 +591,12 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     expect(oneSecAfter.completed).toBe(false);
     expect(oneSecAfter.state.units.find((u) => u.id === "E-14")?.progress).toBeLessThan(0.5);
 
-    // 12 seconds after release (0.35 + 12/18 = 1.016 -> 1.0): arrives smoothly
-    const arrived = applyTick(oneSecAfter.state, t0 + 25_000);
+    // 12 seconds after release (0.35 + 12/18 = 1.016 -> 1.0): arrives smoothly; wait cap closes cleanly if caller is mid-speech
+    let arrived = applyTick(oneSecAfter.state, t0 + 25_000);
+    expect(arrived.state.units.find((u) => u.id === "E-14")?.status).toBe("ON_SCENE");
+    if (!arrived.completed) {
+      arrived = applyTick(arrived.state, t0 + 31_000);
+    }
     expect(arrived.completed).toBe(true);
     expect(arrived.state.completionReason).toBe("UNITS_ON_SCENE");
   });

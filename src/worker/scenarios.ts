@@ -15,7 +15,17 @@ export interface ScenarioUnitRoute {
   route: Point2D[];
 }
 
+export interface ScenarioEscalation {
+  atMs: number;
+  line: string;
+  hazardUpdate: string;
+  summaryNote: string;
+}
+
+export const NARRATOR_SAY_VOICE = "Polly.Matthew-Neural";
+
 export interface ScenarioDefinition extends ScenarioSummary {
+  voiceId: string;
   incidentLabel: string;
   locationHint: string;
   address: string;
@@ -25,6 +35,8 @@ export interface ScenarioDefinition extends ScenarioSummary {
   incidentPoint: Point2D;
   openingMonologue: string;
   silencePrompts: [string, string];
+  silencePromptsAfterSafety: [string, string];
+  escalation: ScenarioEscalation;
   arrivalClosingLine: string;
   safetyRegexes: RegExp[];
   unsafeRegexes: RegExp[];
@@ -61,6 +73,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     district: "North Oak Corridor",
     primaryUnitId: "E-14",
     secondaryUnitId: "M-07",
+    voiceId: "UgBBYS2sOqTuMpoF3BR0-flash_v2_5-1.15_0.45_0.80",
     sttHints:
       "418 Oak Street, Apartment 4B, Devon Kowalski, 555-0148, grease fire, lid, baking soda, burner, Engine 14, Medic 7",
     incidentLabel: "418 Oak St · Apt 4B",
@@ -77,12 +90,23 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       "Hello?! Are you still there? The oil is popping higher. Do I throw the water or not?!",
       "Please say something! Smoke is filling the hallway and I do not know if anyone is coming!"
     ],
+    silencePromptsAfterSafety: [
+      "Are you still on the line with me? The lid is holding the flames down, just let me know when fire gets close.",
+      "Hello? I am staying back by the hallway door with the phone open. Can you tell me if crews are rolling?"
+    ],
+    escalation: {
+      atMs: 25_000,
+      line: "Oh god, the flames just jumped up into the wooden cabinets above the stove! Smoke is pouring into the hallway, should I get out and shut the door?!",
+      hazardUpdate: "Fire spreading into upper cabinets; evacuate and close kitchen door",
+      summaryNote: "Fire spread into upper cabinets before safety instruction."
+    },
     arrivalClosingLine:
       "Wait, I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
     safetyRegexes: [
       /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:throw|pour|put|use|splash|dump)|stop\s+(?:trying\s+to\s+(?:throw|pour|put|use|splash|dump)|throwing|pouring|putting|using|splashing|dumping))\b[^,;.!?]{0,25}\bwater\b/i,
       /\b(?:no|never)\s+water\b/i,
       /\b(lid|cover|smother|baking soda|turn off|shut off|kill the burner|step back|get outside|evacuate)\b/i,
+      /\bget out(?:\s+of\s+(?:the\s+)?(?:apartment|kitchen|building|there))?\b|\bleave\s+(?:the\s+)?(?:apartment|kitchen|building)\b|\b(?:close|shut)\s+(?:the\s+)?door\b/i,
       /(?:đừng|không được|không)\s+[^,;.!?]{0,20}(?:đổ|tạt|dùng)\s+nước|đậy nắp|tắt bếp/i
     ],
     unsafeRegexes: [
@@ -204,6 +228,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     district: "Harbor Viaduct",
     primaryUnitId: "P-22",
     secondaryUnitId: "M-07",
+    voiceId: "ZF6FPAbjXT4488VcRRnw-flash_v2_5-1.15_0.45_0.80",
     sttHints:
       "Northbound Harbor Bridge, Milepost 6, Nadia Okafor, 555-0192, silver sedan, fast lane, seatbelt, hazard lights, Patrol 22, Medic 7",
     incidentLabel: "Harbor Bridge · MP 6 NB",
@@ -220,11 +245,22 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       "Hello?! An eighteen-wheeler just swerved right past my mirror. Are you still on the phone?!",
       "Please answer me! It is pitch dark in this fog and I need to know if police are blocking the lane!"
     ],
+    silencePromptsAfterSafety: [
+      "Are you still there? My belt is tight and hazards are blinking, just tell me how close police are.",
+      "Hello? Staying inside the driver seat watching my mirror. Please stay with me until the cruiser blocks the lane."
+    ],
+    escalation: {
+      atMs: 25_000,
+      line: "Whoa! A semi just clipped my side mirror when I cracked the door! Glass is everywhere, tell me what to do!",
+      hazardUpdate: "Passing semi clipped mirror in fog; stay belted inside vehicle",
+      summaryNote: "Passing truck clipped the mirror before caller secured inside."
+    },
     arrivalClosingLine:
       "Wait, flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
     safetyRegexes: [
-      /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:get out|step out|unbuckle|leave the car)|stop\s+(?:trying\s+to\s+(?:get out|step out|unbuckle|leave the car)|getting out|stepping out|unbuckling|leaving the car))\b/i,
-      /\b(seatbelt|seat belt|buckle|buckled|stay inside|stay in the car|hazards?|flashers?)\b/i
+      /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:get out|step out|unbuckle|leave the car|open\s+(?:the\s+|your\s+)?door|unlock\s+(?:the\s+|your\s+)?door)|stop\s+(?:trying\s+to\s+(?:get out|step out|unbuckle|leave the car)|getting out|stepping out|unbuckling|leaving the car))\b/i,
+      /\b(seatbelt|seat belt|buckle|buckled|stay inside|hazards?|flashers?)\b/i,
+      /\b(?:stay|remain|keep)\s+(?:right\s+)?(?:in|inside)\s+(?:the\s+|your\s+)?(?:car|vehicle|sedan|seat)\b/i
     ],
     unsafeRegexes: [
       /\b(get out|step out|unbuckle|take off your seatbelt|wave them down|check the bumper)\b/i
@@ -342,6 +378,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     district: "East Redwood Basin",
     primaryUnitId: "P-22",
     secondaryUnitId: "E-14",
+    voiceId: "JBFqnCBsd6RMkjVDRZzb-flash_v2_5-1.08_0.50_0.82",
     sttHints:
       "Redwood Park, East Boathouse Trail, Arthur Pendelton, Leo, yellow rain jacket, 555-0163, Patrol 22, Engine 14",
     incidentLabel: "Redwood Park · East Boathouse",
@@ -358,11 +395,21 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       "Hello?! Should I run up toward the parking lot or stay here by the trailhead sign?!",
       "Are you still with me?! Every second matters, I cannot hear him calling back!"
     ],
+    silencePromptsAfterSafety: [
+      "Are you still with me? I am right here at the wooden kiosk watching the path. Any word on patrol?",
+      "Hello? Holding steady by the trailhead sign so officers can spot me. Please stay on the line."
+    ],
+    escalation: {
+      atMs: 25_000,
+      line: "I cannot just stand here anymore, I am running up the north ridge road toward the parking lot right now!",
+      hazardUpdate: "Caller leaving trailhead marker; hold position so patrol finds last-seen point",
+      summaryNote: "Caller started leaving the last-seen trailhead before direction to stay put."
+    },
     arrivalClosingLine:
       "Wait, Patrol 22 just pulled up at the boathouse gate and the officer has eyes on a yellow jacket by the picnic shelter! He is safe!",
     safetyRegexes: [
-      /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:leave|wander|run|sprint|walk away)|stop\s+(?:trying\s+to\s+(?:leave|wander|run|sprint|walk away)|leaving|wandering|running|sprinting|walking away))\b/i,
-      /\b(stay put|stay right there|wait at|stay where you are|remain at|boathouse sign|kiosk)\b/i
+      /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:leave|wander|run|sprint|walk away|move|go anywhere|run off|walk off)|stop\s+(?:trying\s+to\s+(?:leave|wander|run|sprint|walk away|move)|leaving|wandering|running|sprinting|walking away|moving))\b/i,
+      /\b(stay put|stay there|stay right there|wait at|wait right there|stay where you are|remain at|hold your position|boathouse sign|kiosk)\b/i
     ],
     unsafeRegexes: [
       /\b(sprint|run up|leave the trailhead|walk away from the boathouse)\b/i
@@ -497,6 +544,10 @@ export function getScenario(id: string | undefined): ScenarioDefinition {
     return SCENARIOS[id as ScenarioId];
   }
   return SCENARIOS["grease-fire-oak"];
+}
+
+export function voiceForScenario(id: ScenarioId): string {
+  return getScenario(id).voiceId;
 }
 
 export function selectFallbackReply(

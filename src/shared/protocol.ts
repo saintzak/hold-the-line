@@ -103,6 +103,9 @@ export interface DebriefReport {
   summary: string;
   durationMs: number;
   completionReason: CompletionReason;
+  escalatedAtMs?: number | null;
+  medianLatencyMs?: number | null;
+  p90LatencyMs?: number | null;
   items: RubricItem[];
 }
 
@@ -154,6 +157,9 @@ export interface SessionSnapshot {
   locationHint: string;
   incidentPoint: Point2D;
   completionReason: CompletionReason | null;
+  escalatedAtMs?: number | null;
+  sirenPlayed?: boolean;
+  turnLatenciesMs?: number[];
 }
 
 export interface ConversationRelaySetupMessage {
@@ -206,6 +212,14 @@ export interface ConversationRelayTextMessage {
   interruptible?: boolean;
 }
 
+export interface ConversationRelayPlayMessage {
+  type: "play";
+  source: string;
+  loop?: number;
+  preemptible?: boolean;
+  interruptible?: boolean;
+}
+
 export interface ConversationRelayEndMessage {
   type: "end";
   handoffData?: string;
@@ -213,6 +227,7 @@ export interface ConversationRelayEndMessage {
 
 export type ConversationRelayOutboundMessage =
   | ConversationRelayTextMessage
+  | ConversationRelayPlayMessage
   | ConversationRelayEndMessage;
 
 export type BoardInboundMessage =

@@ -47,11 +47,14 @@ const CLAUSE_SAFE_WATER_GUARD =
 const DISPATCHER_STATEMENT_REGEX =
   /^(?:i|we)(?:'ve|'re|'m|\s+(?:can|will|have|already|also|just))?\s+(?:know|see|have|found|dispatched|sent)\b/i;
 
+const REQUEST_DIRECTIVE_REGEX =
+  /\b(?:i|we)\s+(?:need|want|have\s+to\s+get|must\s+have)\s+(?:your|the|an|that|to\s+know|to\s+get|to\s+confirm)\b|^(?:your\s+)?(?:exact\s+)?(?:street\s+)?(?:address|location|milepost|trailhead|intersection|cross\s+street)(?:\s+please)?$|\b(?:where\s+are\s+you|where\s+is\s+this|where\s+you\s+at)\b/i;
+
 const QUESTION_CLAUSE_REGEX =
   /^(?:(?:and|so|now|okay|ok|listen|wait|hold on)\s+)*(?:what|where|which|who|whose|whom|how|when|why)\b|^(?:anyone|anybody)\s+(?:hurt|injured|bleeding|trapped|inside|else)\b|\b(?:what|where|which|who|how)\s+(?:is|are|was|were|did|do|does|can|could|will|would|street|address|location|trail|trailhead|bridge|milepost|direction|jacket|pan|fire|lane|number)\b|(?:tell me|ask|confirm|verify|describe)\b[^,;.!?]{0,24}\b(?:what|where|which|who|how|whether)\b|^(?:are|is|were|was|do|does|did|can|could|would|will|have|has)\s+(?:you|there|anyone|anybody|someone|somebody|the|it|he|she|they)\b|(?:^|\b(?:please|just|now|and|then)\s+)(?:tell me|give me|confirm|verify|describe|let me know|repeat|spell)\b|\b(?:can|could|would|need(?:\s+you)?\s+to)\s+(?:you\s+)?(?:tell me|give me|confirm|verify|describe|repeat|spell)\b|(?:^|[\s,])(ở đâu|chỗ nào|đường nào|số nào|bao nhiêu|như thế nào|thế nào|ai)(?:$|[\s,.?!])/i;
 
 const CLAUSE_NEGATED_ACTION =
-  /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go|keep)\s+){0,2}(?:throw|throwing|pour|pouring|dump|dumping|use|using|splash|splashing|put|putting|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)|stop\s+trying\s+to\s+(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|leave|walk away)|stop\s+(?:throwing|pouring|dumping|using|splashing|putting|getting out|stepping out|unbuckling|taking off|waving|checking|sprinting|running|leaving|walking away))\b/i;
+  /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go|keep)\s+){0,2}(?:throw|throwing|pour|pouring|dump|dumping|use|using|splash|splashing|put|putting|get out|step out|unbuckle|take off|wave|check|sprint|run up|run off|leave|walk away|walk off|move|go anywhere|open|unlock)|stop\s+trying\s+to\s+(?:throw|pour|dump|use|splash|put|get out|step out|unbuckle|take off|wave|check|sprint|run up|run off|leave|walk away|walk off|move|go anywhere|open|unlock)|stop\s+(?:throwing|pouring|dumping|using|splashing|putting|getting out|stepping out|unbuckling|taking off|waving|checking|sprinting|running|leaving|walking away|walking off|moving|opening|unlocking))\b/i;
 
 function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((re) => re.test(text));
@@ -76,7 +79,10 @@ function splitClausesWithMarks(text: string): ParsedClause[] {
 function isQuestionClause(clause: ParsedClause): boolean {
   if (clause.raw.endsWith("?")) return true;
   if (DISPATCHER_STATEMENT_REGEX.test(clause.clean)) return false;
-  return QUESTION_CLAUSE_REGEX.test(clause.clean);
+  return (
+    QUESTION_CLAUSE_REGEX.test(clause.clean) ||
+    REQUEST_DIRECTIVE_REGEX.test(clause.clean)
+  );
 }
 
 export function extractDispatcherIntent(
