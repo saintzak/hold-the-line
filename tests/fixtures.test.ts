@@ -163,7 +163,7 @@ function buildActiveEnrouteFixture(): SessionSnapshot {
   const p2 = applyDispatcherPrompt(
     state,
     "Do not pour water on grease! Shut the burner off and put a lid over the skillet.",
-    T0 + 14_000
+    T0 + 13_000
   );
   state = p2.state;
   if (p2.plan) {
@@ -178,7 +178,7 @@ function buildActiveEnrouteFixture(): SessionSnapshot {
   const p3 = applyDispatcherPrompt(
     state,
     "What is burning right now and is anyone injured inside?",
-    T0 + 23_000
+    T0 + 21_000
   );
   state = p3.state;
   if (p3.plan) {
@@ -190,8 +190,8 @@ function buildActiveEnrouteFixture(): SessionSnapshot {
     );
   }
 
-  state = applyDtmf(state, "1", T0 + 33_000);
-  state = applyTick(state, T0 + 42_000).state;
+  state = applyDtmf(state, "1", T0 + 27_000);
+  state = applyTick(state, T0 + 36_000).state;
   return state;
 }
 
@@ -299,7 +299,7 @@ function buildCompletedFullFixture(): SessionSnapshot {
 
   state = applyDtmf(state, "1", T0 + 21_000);
   let now = T0 + 22_000;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 35; i++) {
     const tick = applyTick(state, now);
     state = tick.state;
     if (tick.completed) break;
@@ -343,7 +343,7 @@ function buildCompletedPartialFixture(): SessionSnapshot {
 
   state = applyDtmf(state, "1", T0 + 15_000);
   let now = T0 + 16_000;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 35; i++) {
     const tick = applyTick(state, now);
     state = tick.state;
     if (tick.completed) break;
@@ -475,7 +475,7 @@ function buildBridgeCompletedFixture(): SessionSnapshot {
   }
   state = applyDtmf(state, "3", T0 + 12_000);
   let now = T0 + 13_000;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 35; i++) {
     const tick = applyTick(state, now);
     state = tick.state;
     if (tick.completed) break;
@@ -592,7 +592,7 @@ function buildParkCompletedFixture(): SessionSnapshot {
   }
   state = applyDtmf(state, "3", T0 + 12_000);
   let now = T0 + 13_000;
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 35; i++) {
     const tick = applyTick(state, now);
     state = tick.state;
     if (tick.completed) break;
@@ -609,7 +609,7 @@ describe("Engine-generated UI fixtures", () => {
       webrtcConfigured: false,
       outboundEnabled: false,
       killSwitchActive: false,
-      phoneNumberDisplay: "+1 (415) 555-0190",
+      phoneNumberDisplay: "+18147439219",
       scenarios: SCENARIO_SUMMARIES
     };
 

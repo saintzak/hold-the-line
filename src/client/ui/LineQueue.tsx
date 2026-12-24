@@ -30,6 +30,14 @@ function formatGroupedCode(code: string): string {
   return code;
 }
 
+function formatDisplayPhone(raw: string): string {
+  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(raw.trim());
+  if (m) {
+    return `+1 (${m[1]}) ${m[2]}-${m[3]}`;
+  }
+  return raw;
+}
+
 export function LineQueue({
   config,
   snapshot,
@@ -46,8 +54,17 @@ export function LineQueue({
   const [outboundPhone, setOutboundPhone] = useState("");
   const [callingOutbound, setCallingOutbound] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedPhone, setCopiedPhone] = useState(false);
 
   const scenarios: ScenarioSummary[] = config?.scenarios ?? [];
+
+  function handleCopyPhone() {
+    if (!navigator.clipboard || !config?.phoneNumberDisplay) return;
+    void navigator.clipboard.writeText(config.phoneNumberDisplay).then(() => {
+      setCopiedPhone(true);
+      setTimeout(() => setCopiedPhone(false), 1600);
+    });
+  }
 
   function handleCopyCode() {
     if (!navigator.clipboard) return;
@@ -270,24 +287,52 @@ export function LineQueue({
               <>
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="font-medium text-ink-2">
-                    {config?.phoneNumberDisplay
-                      ? `Dial ${config.phoneNumberDisplay}`
-                      : "Twilio Phone Line"}
+                    Call live AI caller
                   </span>
                   <span className="font-mono text-xs text-ink-3">READY</span>
+                </div>
+
+                {config?.phoneNumberDisplay && (
+                  <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3">
+                    <div className="min-w-0">
+                      <div className="text-xs text-ink-3">
+                        Twilio US voice line
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[22px] leading-tight font-semibold tracking-tight text-ink-1 tabular-nums sm:text-[26px]">
+                        {formatDisplayPhone(config.phoneNumberDisplay)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyPhone}
+                      className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[4px] border border-hairline bg-plane-1 px-3 text-xs font-medium text-ink-1 transition hover:border-hairline-strong"
+                    >
+                      {copiedPhone ? (
+                        <Check className="h-3.5 w-3.5 text-ink-1" weight="bold" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" weight="bold" />
+                      )}
+                      <span>{copiedPhone ? "Copied" : "Copy"}</span>
+                    </button>
+                  </div>
+                )}
+
+                <div className="text-xs leading-relaxed text-ink-2">
+                  Press 1, 2, or 3 to pick an emergency, or press 0 and enter
+                  the 6-digit code below to sync this board live.
                 </div>
 
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs text-ink-3">Board link code</div>
-                    <div className="mt-0.5 font-mono text-[28px] leading-tight font-semibold tracking-wider text-ink-1 tabular-nums">
+                    <div className="mt-0.5 font-mono text-[20px] leading-tight font-semibold tracking-wider text-ink-1 tabular-nums">
                       {formatGroupedCode(snapshot.linkCode)}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={handleCopyCode}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-[4px] border border-hairline bg-plane-1 px-3 text-xs font-medium text-ink-1 transition hover:border-hairline-strong"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-hairline bg-plane-1 px-3 text-xs font-medium text-ink-2 transition hover:border-hairline-strong hover:text-ink-1"
                   >
                     {copiedCode ? (
                       <Check className="h-3.5 w-3.5 text-ink-1" weight="bold" />
@@ -298,9 +343,13 @@ export function LineQueue({
                   </button>
                 </div>
 
-                <div className="text-xs text-ink-3">
-                  Enter the 6-digit code when prompted on your phone call.
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectMode("sim")}
+                  className="self-start text-xs text-ink-3 underline underline-offset-4 transition hover:text-ink-1"
+                >
+                  No phone handy? Practice in browser simulator
+                </button>
               </>
             )}
           </div>
@@ -357,6 +406,10 @@ export function LineQueue({
                   placeholder="Enter judge access code"
                   className="w-full rounded-[4px] border border-hairline bg-plane-1 px-3 py-2 font-mono text-sm text-ink-1 placeholder:text-ink-3 focus:border-hairline-strong focus:outline-none"
                 />
+                <p className="text-xs text-ink-3">
+                  Judge code is in Devpost testing instructions. No code? Dial
+                  the phone number or use Simulator.
+                </p>
                 <button
                   type="button"
                   disabled={webrtcBusy || !accessCode.trim()}

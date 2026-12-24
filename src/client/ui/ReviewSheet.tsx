@@ -64,6 +64,12 @@ export function ReviewSheet({
           <div className="mt-1 text-xs text-ink-3">
             {snapshot.scenarioCode} · {snapshot.callerName} ·{" "}
             {formatElapsedMmSs(snapshot.elapsedMs)}
+            {debrief?.medianLatencyMs != null
+              ? ` · AI p50 ${debrief.medianLatencyMs}ms`
+              : ""}
+            {debrief?.p90LatencyMs != null
+              ? ` / p90 ${debrief.p90LatencyMs}ms`
+              : ""}
           </div>
         </div>
 

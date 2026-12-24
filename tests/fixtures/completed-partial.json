@@ -8,15 +8,15 @@
   "status": "COMPLETED",
   "mode": "sim",
   "startedAtMs": 1700000000000,
-  "lastActivityAtMs": 1700000015000,
-  "speakingUntilMs": 1700000033460,
-  "pendingEndAtMs": 1700000048200,
-  "elapsedMs": 33000,
-  "serverNowMs": 1700000033000,
+  "lastActivityAtMs": 1700000025000,
+  "speakingUntilMs": 1700000035640,
+  "pendingEndAtMs": 1700000046640,
+  "elapsedMs": 36000,
+  "serverNowMs": 1700000036000,
   "panicLevel": 14,
   "controlTakenAtMs": 11000,
   "interruptCount": 1,
-  "silencePromptsSent": 1,
+  "silencePromptsSent": 0,
   "llmTurnCount": 1,
   "lastTurnInterruptedWithoutPrompt": false,
   "facts": {
@@ -214,9 +214,9 @@
     {
       "id": "caller-5",
       "speaker": "caller",
-      "text": "Hello?! Are you still there? The oil is popping higher. Do I throw the water or not?!",
-      "timestampMs": 27000,
-      "audioEndMs": 33460,
+      "text": "Oh god, the flames just jumped up into the wooden cabinets above the stove! Smoke is pouring into the hallway, should I get out and shut the door?!",
+      "timestampMs": 25000,
+      "audioEndMs": 35640,
       "audioEndEstimated": true,
       "interrupted": false
     },
@@ -224,8 +224,8 @@
       "id": "caller-6",
       "speaker": "caller",
       "text": "Wait, I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
-      "timestampMs": 33000,
-      "audioEndMs": 43640,
+      "timestampMs": 36000,
+      "audioEndMs": 46640,
       "audioEndEstimated": true,
       "interrupted": false
     }
@@ -234,8 +234,11 @@
     "totalScore": 54,
     "grade": "C",
     "summary": "Incomplete dispatch protocol (54/100). Cut into panic earlier, lock address before routing, and confirm callback number.",
-    "durationMs": 33000,
+    "durationMs": 36000,
     "completionReason": "UNITS_ON_SCENE",
+    "escalatedAtMs": 25000,
+    "medianLatencyMs": null,
+    "p90LatencyMs": null,
     "items": [
       {
         "id": "call-control",
@@ -265,7 +268,7 @@
         "passed": false,
         "timestampMs": null,
         "timestampLabel": "--:--",
-        "evidence": "Missing life-safety instruction (Stop water pour; smother pan with metal lid and shut off burner)"
+        "evidence": "Escalated 00:25. Missing life-safety instruction (Stop water pour; smother pan with metal lid and shut off burner)"
       },
       {
         "id": "tactical-dtmf",
@@ -296,5 +299,8 @@
     "x": 610,
     "y": 245
   },
-  "completionReason": "UNITS_ON_SCENE"
+  "completionReason": "UNITS_ON_SCENE",
+  "escalatedAtMs": 25000,
+  "sirenPlayed": true,
+  "turnLatenciesMs": []
 }

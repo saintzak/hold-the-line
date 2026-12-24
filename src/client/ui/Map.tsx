@@ -87,6 +87,8 @@ function pointsToString(pts: Point2D[]): string {
 export function CadMap({ snapshot, activeIssue }: MapProps) {
   const isIdle = snapshot.status === "IDLE";
   const locationLocked = snapshot.facts.location.unlocked;
+  const escalatedUnresolved =
+    Boolean(snapshot.escalatedAtMs) && !snapshot.facts.safetyDirective.unlocked;
   const routeLines = snapshot.units.map((u) => ({
     id: u.id,
     kind: u.kind,
@@ -196,8 +198,8 @@ export function CadMap({ snapshot, activeIssue }: MapProps) {
         <text data-map-label="street-north-oak" x="520" y="102">
           NORTH OAK CORRIDOR
         </text>
-        <text data-map-label="street-oak" x="726" y="220">
-          500 OAK ST
+        <text data-map-label="street-oak" x="305" y="232">
+          OAK ST
         </text>
         <text data-map-label="street-viaduct" x="72" y="330">
           HARBOR VIADUCT
@@ -308,9 +310,9 @@ export function CadMap({ snapshot, activeIssue }: MapProps) {
                 cx={snapshot.incidentPoint.x}
                 cy={snapshot.incidentPoint.y}
                 r="52"
-                fill="#F2B33D"
-                fillOpacity="0.06"
-                stroke="#F2B33D"
+                fill={escalatedUnresolved ? "#EF5B4F" : "#F2B33D"}
+                fillOpacity={escalatedUnresolved ? "0.1" : "0.06"}
+                stroke={escalatedUnresolved ? "#EF5B4F" : "#F2B33D"}
                 strokeWidth="2"
                 strokeDasharray="7 5"
               />
@@ -353,13 +355,25 @@ export function CadMap({ snapshot, activeIssue }: MapProps) {
               <g
                 transform={`translate(${snapshot.incidentPoint.x}, ${snapshot.incidentPoint.y})`}
               >
+                {escalatedUnresolved && (
+                  <circle
+                    cx="0"
+                    cy="0"
+                    r="34"
+                    fill="#EF5B4F"
+                    fillOpacity="0.12"
+                    stroke="#EF5B4F"
+                    strokeWidth="2"
+                    strokeDasharray="6 4"
+                  />
+                )}
                 <circle
                   cx="0"
                   cy="0"
                   r="18"
-                  fill="#E6E9EE"
+                  fill={escalatedUnresolved ? "#EF5B4F" : "#E6E9EE"}
                   fillOpacity="0.12"
-                  stroke="#E6E9EE"
+                  stroke={escalatedUnresolved ? "#EF5B4F" : "#E6E9EE"}
                   strokeWidth="2"
                 />
                 <line x1="-24" y1="0" x2="-12" y2="0" stroke="#E6E9EE" strokeWidth="2" />

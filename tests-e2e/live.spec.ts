@@ -1,5 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import net from "node:net";
@@ -59,6 +59,24 @@ test.describe("live simulator keyboard and dispatch flow", () => {
     expect(build.status).toBe(0);
 
     persistDir = mkdtempSync(join(tmpdir(), "htl-pw-"));
+    const isolatedEnvPath = join(persistDir, "isolated.env");
+    writeFileSync(
+      isolatedEnvPath,
+      [
+        "TWILIO_ACCOUNT_SID=",
+        "TWILIO_AUTH_TOKEN=",
+        "TWILIO_PHONE_NUMBER=",
+        "TWILIO_TWIML_APP_SID=",
+        "TWILIO_API_KEY_SID=",
+        "TWILIO_API_KEY_SECRET=",
+        "GROQ_API_KEY=",
+        "GEMINI_API_KEY=",
+        "JUDGE_ACCESS_CODE=",
+        "CALLER_HASH_SALT=",
+        "OUTBOUND_ENABLED=false",
+        "KILL_SWITCH=false"
+      ].join("\n")
+    );
     const port = await getFreePort();
     baseUrl = `http://127.0.0.1:${port}`;
     wrangler = spawn(
@@ -71,7 +89,9 @@ test.describe("live simulator keyboard and dispatch flow", () => {
         "--port",
         String(port),
         "--persist-to",
-        persistDir
+        persistDir,
+        "--env-file",
+        isolatedEnvPath
       ],
       {
         stdio: ["ignore", "pipe", "pipe"],

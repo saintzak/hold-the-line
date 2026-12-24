@@ -108,6 +108,7 @@ function LiveConsole() {
   const webrtcDeviceRef = useRef<VoiceDeviceLike | null>(null);
   const webrtcCallRef = useRef<VoiceCallLike | null>(null);
 
+  const userPickedModeRef = useRef(false);
   const [idleMode, setIdleMode] = useState<IdleChannelMode>("sim");
   const [channelMessage, setChannelMessage] = useState<string | null>(null);
   const [webrtcBusy, setWebrtcBusy] = useState(false);
@@ -132,6 +133,21 @@ function LiveConsole() {
   } = useBoardSocket(FALLBACK_SNAPSHOT, (panicLevel) => {
     simRef.current?.setPanicLevel(panicLevel);
   });
+
+  useEffect(() => {
+    if (
+      !userPickedModeRef.current &&
+      config?.pstnConfigured &&
+      !config.killSwitchActive
+    ) {
+      setIdleMode("pstn");
+    }
+  }, [config]);
+
+  function handleSelectMode(next: IdleChannelMode) {
+    userPickedModeRef.current = true;
+    setIdleMode(next);
+  }
 
   useEffect(() => {
     const sim = new LocalConversationRelaySimulator(
@@ -301,7 +317,7 @@ function LiveConsole() {
         config={config}
         snapshot={snapshot}
         selectedMode={idleMode}
-        onSelectMode={setIdleMode}
+        onSelectMode={handleSelectMode}
         onSelectScenario={handleSelectScenario}
         onAnswerSim={handleAnswerSim}
         onStartWebRtc={handleStartWebRtc}

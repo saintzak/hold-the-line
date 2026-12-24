@@ -9,10 +9,10 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000012000,
-  "speakingUntilMs": 1700000030080,
-  "pendingEndAtMs": 1700000044440,
-  "elapsedMs": 30000,
-  "serverNowMs": 1700000030000,
+  "speakingUntilMs": 1700000031600,
+  "pendingEndAtMs": 1700000041880,
+  "elapsedMs": 32000,
+  "serverNowMs": 1700000032000,
   "panicLevel": 14,
   "controlTakenAtMs": 3300,
   "interruptCount": 1,
@@ -219,9 +219,9 @@
     {
       "id": "caller-7",
       "speaker": "caller",
-      "text": "Hello?! Should I run up toward the parking lot or stay here by the trailhead sign?!",
+      "text": "Are you still with me? I am right here at the wooden kiosk watching the path. Any word on patrol?",
       "timestampMs": 24000,
-      "audioEndMs": 30080,
+      "audioEndMs": 31600,
       "audioEndEstimated": true,
       "interrupted": false
     },
@@ -229,8 +229,8 @@
       "id": "caller-8",
       "speaker": "caller",
       "text": "Wait, Patrol 22 just pulled up at the boathouse gate and the officer has eyes on a yellow jacket by the picnic shelter! He is safe!",
-      "timestampMs": 30000,
-      "audioEndMs": 39880,
+      "timestampMs": 32000,
+      "audioEndMs": 41880,
       "audioEndEstimated": true,
       "interrupted": false
     }
@@ -238,9 +238,12 @@
   "debrief": {
     "totalScore": 100,
     "grade": "S",
-    "summary": "Decisive call control in 00:30. All life-safety checks and primary P-22 dispatch completed cleanly.",
-    "durationMs": 30000,
+    "summary": "Decisive call control in 00:32. All life-safety checks and primary P-22 dispatch completed cleanly.",
+    "durationMs": 32000,
     "completionReason": "UNITS_ON_SCENE",
+    "escalatedAtMs": null,
+    "medianLatencyMs": null,
+    "p90LatencyMs": null,
     "items": [
       {
         "id": "call-control",
@@ -301,5 +304,8 @@
     "x": 760,
     "y": 440
   },
-  "completionReason": "UNITS_ON_SCENE"
+  "completionReason": "UNITS_ON_SCENE",
+  "escalatedAtMs": null,
+  "sirenPlayed": true,
+  "turnLatenciesMs": []
 }

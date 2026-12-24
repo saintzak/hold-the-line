@@ -9,10 +9,10 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000012000,
-  "speakingUntilMs": 1700000029700,
-  "pendingEndAtMs": 1700000044440,
-  "elapsedMs": 30000,
-  "serverNowMs": 1700000030000,
+  "speakingUntilMs": 1700000031220,
+  "pendingEndAtMs": 1700000041880,
+  "elapsedMs": 32000,
+  "serverNowMs": 1700000032000,
   "panicLevel": 14,
   "controlTakenAtMs": 3100,
   "interruptCount": 1,
@@ -223,9 +223,9 @@
     {
       "id": "caller-7",
       "speaker": "caller",
-      "text": "Hello?! An eighteen-wheeler just swerved right past my mirror. Are you still on the phone?!",
+      "text": "Are you still there? My belt is tight and hazards are blinking, just tell me how close police are.",
       "timestampMs": 24000,
-      "audioEndMs": 29700,
+      "audioEndMs": 31220,
       "audioEndEstimated": true,
       "interrupted": false
     },
@@ -233,8 +233,8 @@
       "id": "caller-8",
       "speaker": "caller",
       "text": "Wait, flashing blue lights in my rearview! Patrol 22 just angled across lane one behind me with flares out. I stayed buckled in the whole time.",
-      "timestampMs": 30000,
-      "audioEndMs": 39880,
+      "timestampMs": 32000,
+      "audioEndMs": 41880,
       "audioEndEstimated": true,
       "interrupted": false
     }
@@ -242,9 +242,12 @@
   "debrief": {
     "totalScore": 100,
     "grade": "S",
-    "summary": "Decisive call control in 00:30. All life-safety checks and primary P-22 dispatch completed cleanly.",
-    "durationMs": 30000,
+    "summary": "Decisive call control in 00:32. All life-safety checks and primary P-22 dispatch completed cleanly.",
+    "durationMs": 32000,
     "completionReason": "UNITS_ON_SCENE",
+    "escalatedAtMs": null,
+    "medianLatencyMs": null,
+    "p90LatencyMs": null,
     "items": [
       {
         "id": "call-control",
@@ -305,5 +308,8 @@
     "x": 485,
     "y": 350
   },
-  "completionReason": "UNITS_ON_SCENE"
+  "completionReason": "UNITS_ON_SCENE",
+  "escalatedAtMs": null,
+  "sirenPlayed": true,
+  "turnLatenciesMs": []
 }

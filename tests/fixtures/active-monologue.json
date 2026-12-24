@@ -183,5 +183,8 @@
     "x": 610,
     "y": 245
   },
-  "completionReason": null
+  "completionReason": null,
+  "escalatedAtMs": null,
+  "sirenPlayed": false,
+  "turnLatenciesMs": []
 }

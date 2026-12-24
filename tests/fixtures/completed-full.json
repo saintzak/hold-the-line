@@ -9,10 +9,10 @@
   "mode": "sim",
   "startedAtMs": 1700000000000,
   "lastActivityAtMs": 1700000021000,
-  "speakingUntilMs": 1700000040460,
-  "pendingEndAtMs": 1700000054200,
-  "elapsedMs": 39000,
-  "serverNowMs": 1700000039000,
+  "speakingUntilMs": 1700000042740,
+  "pendingEndAtMs": 1700000053640,
+  "elapsedMs": 43000,
+  "serverNowMs": 1700000043000,
   "panicLevel": 14,
   "controlTakenAtMs": 3400,
   "interruptCount": 1,
@@ -248,9 +248,9 @@
     {
       "id": "caller-9",
       "speaker": "caller",
-      "text": "Hello?! Are you still there? The oil is popping higher. Do I throw the water or not?!",
+      "text": "Are you still on the line with me? The lid is holding the flames down, just let me know when fire gets close.",
       "timestampMs": 34000,
-      "audioEndMs": 40460,
+      "audioEndMs": 42740,
       "audioEndEstimated": true,
       "interrupted": false
     },
@@ -258,8 +258,8 @@
       "id": "caller-10",
       "speaker": "caller",
       "text": "Wait, I hear the fire truck brakes outside on Oak Street! Engine 14 is coming up the stairs right now. Thank you for keeping me off the water.",
-      "timestampMs": 39000,
-      "audioEndMs": 49640,
+      "timestampMs": 43000,
+      "audioEndMs": 53640,
       "audioEndEstimated": true,
       "interrupted": false
     }
@@ -267,9 +267,12 @@
   "debrief": {
     "totalScore": 100,
     "grade": "S",
-    "summary": "Decisive call control in 00:39. All life-safety checks and primary E-14 dispatch completed cleanly.",
-    "durationMs": 39000,
+    "summary": "Decisive call control in 00:43. All life-safety checks and primary E-14 dispatch completed cleanly.",
+    "durationMs": 43000,
     "completionReason": "UNITS_ON_SCENE",
+    "escalatedAtMs": null,
+    "medianLatencyMs": null,
+    "p90LatencyMs": null,
     "items": [
       {
         "id": "call-control",
@@ -330,5 +333,8 @@
     "x": 610,
     "y": 245
   },
-  "completionReason": "UNITS_ON_SCENE"
+  "completionReason": "UNITS_ON_SCENE",
+  "escalatedAtMs": null,
+  "sirenPlayed": true,
+  "turnLatenciesMs": []
 }
