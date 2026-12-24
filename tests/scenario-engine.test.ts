@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ScenarioId } from "../src/shared/protocol";
-import { extractDispatcherIntent } from "../src/worker/intent-extractor";
+import { extractDispatcherIntent, isNoisePrompt } from "../src/worker/intent-extractor";
 import {
   normalizeForSpeech,
   resetProviderCooldowns,
@@ -703,5 +703,43 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     } finally {
       globalThis.fetch = originalFetch;
     }
+  });
+
+  it("filters hesitation noise while keeping short real commands and yields floor cleanly", () => {
+    for (const noise of ["", "uh", "um...", "hmm", "a", "uh-huh", "mm hmm", "eh!"]) {
+      expect(isNoisePrompt(noise), `expected noise for "${noise}"`).toBe(true);
+    }
+    for (const real of ["no", "yes", "stop", "wait", "okay", "where", "911", "hello"]) {
+      expect(isNoisePrompt(real), `expected non-noise for "${real}"`).toBe(false);
+    }
+
+    const t0 = 1_700_000_000_000;
+    let state = startSession(
+      createInitialState(
+        "board-test-00000012",
+        "123456",
+        "grease-fire-oak",
+        "sim",
+        t0
+      ),
+      "sim",
+      t0
+    ).state;
+
+    const first = applyDispatcherPrompt(state, "Hold on, listen to me", t0 + 2_000);
+    expect(first.plan?.deterministicReply).toMatch(/I am listening|Go ahead/);
+    expect(first.plan?.systemPrompt).toContain("yield the floor back to them");
+    expect(first.plan?.systemPrompt).toContain("never jump abruptly");
+
+    // Back-to-back dispatcher prompt before any caller token arrives must remove the empty caller row
+    const second = applyDispatcherPrompt(
+      first.state,
+      "What is your exact address?",
+      t0 + 2_500
+    );
+    const emptyCallerRows = second.state.transcript.filter(
+      (t) => t.speaker === "caller" && t.text.trim().length === 0 && t.id !== second.plan?.turnId
+    );
+    expect(emptyCallerRows.length).toBe(0);
   });
 });

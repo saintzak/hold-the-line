@@ -44,6 +44,8 @@ describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-wind
     expect(xml).not.toContain("welcomeGreeting");
     expect(xml).toContain("<Play>https://hold-the-line.example/audio/ring.mp3</Play>");
     expect(xml).toContain('interruptible="speech"');
+    expect(xml).toContain('interruptSensitivity="low"');
+    expect(xml).toContain('echoPromptFiltering="true"');
     expect(xml).toContain('dtmfDetection="true"');
     expect(xml).toContain(`voice="${voiceForScenario("lost-child-redwood")}"`);
     expect(xml).toContain('<Parameter name="origin" value="https://hold-the-line.example" />');

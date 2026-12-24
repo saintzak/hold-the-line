@@ -223,6 +223,8 @@ async function main() {
       assert.equal(menuRes.status, 200);
       const menuXml = await menuRes.text();
       assert.doesNotMatch(menuXml, /welcomeGreeting/);
+      assert.match(menuXml, /interruptSensitivity="low"/);
+      assert.match(menuXml, /echoPromptFiltering="true"/);
       assert.match(menuXml, /\/audio\/ring\.mp3/);
       assert.match(menuXml, /<Parameter name="origin"/);
       const voiceMatch = /voice="([^"]+)"/.exec(menuXml);
@@ -496,6 +498,8 @@ async function main() {
       const relayXml = await linkRes.text();
       assert.match(relayXml, /<ConversationRelay/);
       assert.match(relayXml, /interruptible="speech"/);
+      assert.match(relayXml, /interruptSensitivity="low"/);
+      assert.match(relayXml, /echoPromptFiltering="true"/);
       assert.match(relayXml, /dtmfDetection="true"/);
       assert.match(relayXml, /bridge-collision-harbor/);
       assert.match(

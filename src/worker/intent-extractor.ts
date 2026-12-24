@@ -85,6 +85,22 @@ function isQuestionClause(clause: ParsedClause): boolean {
   );
 }
 
+const PURE_HESITATION_REGEX =
+  /^(?:uh+|um+|erm?|ah+|oh+|hm+|mm+|mhm|uh[\s-]?huh|mm[\s-]?hmm|huh|eh)$/i;
+
+export function isNoisePrompt(raw: string): boolean {
+  const normalized = raw
+    .trim()
+    .replace(/[.,!?;:'"()-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  if (!normalized) return true;
+  const alnum = normalized.replace(/[^a-z0-9\u00c0-\u024f\u1e00-\u1eff]/gi, "");
+  if (alnum.length < 2) return true;
+  return PURE_HESITATION_REGEX.test(normalized);
+}
+
 export function extractDispatcherIntent(
   utterance: string,
   scenario: ScenarioDefinition

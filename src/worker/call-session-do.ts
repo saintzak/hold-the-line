@@ -9,6 +9,7 @@ import type {
   SessionSnapshot
 } from "../shared/protocol";
 import type { AppEnv } from "./budget-guard-do";
+import { isNoisePrompt } from "./intent-extractor";
 import {
   normalizeForSpeech,
   streamCallerReply,
@@ -702,6 +703,15 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         return;
       }
       const promptReceivedAtMs = Date.now();
+      const cleanedPrompt = sanitizeDispatcherPrompt(msg.voicePrompt);
+      if (isNoisePrompt(cleanedPrompt)) {
+        const activeSnap = this.loadState();
+        if (activeSnap.status === "ACTIVE") {
+          activeSnap.lastActivityAtMs = promptReceivedAtMs;
+          this.saveState(activeSnap);
+        }
+        return;
+      }
       this.abortActiveGeneration();
       this.setPendingTurnFullText(null);
       const current = this.loadState();
@@ -716,7 +726,6 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         return;
       }
 
-      const cleanedPrompt = sanitizeDispatcherPrompt(msg.voicePrompt);
       const { state, plan } = applyDispatcherPrompt(
         current,
         cleanedPrompt,
