@@ -4,64 +4,74 @@ Emergency call-control training simulator built for the **Twilio Voice AI Hackat
 
 Instead of putting an AI behind a customer support hotline, **Hold the Line** puts the AI on the panicked caller side and puts you in the 911 dispatcher seat. You cut in mid-monologue (`interrupt`) to take command of the call, ask directly for verified facts, stop dangerous caller impulses, and silently route responders over **dual-channel DTMF tones** (`1` Fire, `2` EMS, `3` Patrol, `9` All) while watching units stage and arrive on a municipal CAD street map.
 
-## Live Demo
+## Call Live Demo
 
 ![Hold the Line dispatch console](docs/console-preview.png)
 
-- **Web Console & Simulator:** https://hold-the-line.hsk-radar-tu.workers.dev
-- Select the **Simulator** tab and click **Answer line** (or press `Space`) in your browser to run all 3 emergencies against Cloudflare Durable Objects and live Gemini dialogue.
+- **Call from any phone:** Dial **`+1 (814) 743-9219`** (US local Twilio line, active through judging).
+- **Web Console & Browser Call:** https://hold-the-line.hsk-radar-tu.workers.dev
+- **Browser Practice Fallback (no login required):** Click **No phone handy? Practice in browser simulator** on the console, then click **Answer line** (or press `Space`) to run all 3 emergencies against Cloudflare Durable Objects and live Gemini dialogue.
+
+### How to Call in 3 Steps
+
+1. Dial **`+1 (814) 743-9219`**. The automated greeting states `"This is not 911"` before opening the menu.
+2. Press **`1`** (Apartment Kitchen Fire), **`2`** (Harbor Bridge Spinout), **`3`** (Missing Child at Redwood Park), or **`0`** followed by your 6-digit Board Link Code from the web console to sync the live CAD map.
+3. Speak your dispatcher greeting after the ring tone (`ring.mp3`), cut in mid-monologue to calm the caller, press **`1`**, **`2`**, **`3`**, or **`9`** to dispatch units without interrupting caller speech, and stay on for the post-call narrator debrief (`1` retry, `2` next scenario).
 
 ## Judging Criteria Alignment
 
 | Criterion (20% each) | Implementation & Verifiable Proof |
 | :--- | :--- |
-| **Technological Implementation** | Native Twilio `ConversationRelay` (`interrupt`, `prompt`, `dtmf`), `<Gather>` board linking, WebRTC Voice SDK (`src/worker/index.ts`), SQLite Durable Object state & Hibernation (`src/worker/call-session-do.ts`, `src/worker/budget-guard-do.ts`), dual-provider streaming LLM + cooldown fallback (`src/worker/llm-gateway.ts`), verified by `35` Vitest unit tests and Wrangler E2E suite. |
-| **Design** | Two-pane PSAP dispatch workstation (`1366px`-`1920px` zero-scroll desktop and `390px` responsive mobile layout) with non-overlapping CAD vector map (`src/client/ui/Map.tsx`), `CUT +Xs` + `UNSAID` transcript view (`src/client/ui/VoiceLog.tsx`), and dual-channel `VOICE`/`DTMF` Signal Tape (`src/client/ui/SignalTape.tsx`), verified across `56` Playwright checks. |
-| **Potential Impact** | Zero-setup training drill for emergency telecommunicators, volunteer crisis responders, and dispatch trainees practicing panic de-escalation, address locking, and non-blocking radio unit staging across 3 incident types without paid call fees during browser practice. |
-| **Innovation / Idea** | Reverses the standard voice-agent polarity: the AI caller generates high-urgency panic while the human operator drills live speech barge-in (`interrupt`), question-gated information extraction, and concurrent out-of-band DTMF dispatch (`1`/`2`/`3`/`9`). |
-| **Presentation** | One-click browser simulator with zero login wall (`Space` to answer, `Space` to barge in, clickable `NEXT` hints), graceful `KILL_SWITCH` / fallback paths (`src/client/ui/LineQueue.tsx`), live hosted deployment, and verifiable PSTN/WebRTC phone workflow. |
+| **Technological Implementation** | Native Twilio `ConversationRelay` (`interrupt`, `prompt`, `dtmf`, `play` SFX, `HandoffData`), `<Gather>` scenario menu and 6-digit board linking, `StatusCallback` lease cleanup, WebRTC Voice SDK (`src/worker/index.ts`), SQLite Durable Object state and Hibernation (`src/worker/call-session-do.ts`, `src/worker/budget-guard-do.ts`), dual-provider streaming LLM with cooldown fallback and `p50`/`p90` latency tracking (`src/worker/llm-gateway.ts`), verified by `48` Vitest unit tests (`9` files) and `verify-e2e.mjs`. |
+| **Design** | Phone-first landing state (`+1 (814) 743-9219` with copy controls and `1/2/3/0` prompt) paired with a two-pane PSAP dispatch workstation (`1366px` to `1920px` desktop and `390px` mobile responsive layout), CAD vector map with escalation danger halos (`src/client/ui/Map.tsx`), `CUT +Xs` + `UNSAID` transcript (`src/client/ui/VoiceLog.tsx`), and dual-channel `VOICE`/`DTMF` Signal Tape (`src/client/ui/SignalTape.tsx`), verified across `56` Playwright checks. |
+| **Potential Impact** | Zero-setup drill for emergency telecommunicators, volunteer crisis responders, and dispatch trainees practicing panic de-escalation, address verification, and non-blocking radio staging across 3 incident scenarios without paid phone charges during browser practice. |
+| **Innovation / Idea** | Reverses the voice-agent role: the AI caller generates urgency while the human dispatcher practices scored mid-monologue barge-in (`interrupt`), consequence escalation at `25s`, hybrid regex plus LLM `[[L,C,H,S]]` fact reveal tags, and out-of-band DTMF unit dispatch (`1`/`2`/`3`/`9`). |
+| **Presentation** | Real US Twilio line above the fold, 3 distinct ElevenLabs caller voices plus an Amazon Polly narrator debrief loop (`1` retry / `2` next), ambient ring/radio/siren MP3 cues, graceful `KILL_SWITCH` fallback paths (`src/client/ui/LineQueue.tsx`), and a live Cloudflare deployment. |
 
-## Overview
+## Track 2 Differentiators
 
-- **Track:** Track 2: The Voice-First NPC
-- **Twilio Primitives:** `ConversationRelay` (`<Connect><ConversationRelay>` WebSocket JSON stream, `interruptible="speech"`, `dtmfDetection="true"`, `hints`, `<Parameter>`), `<Gather>` 6-digit board linking, `Twilio Voice JS SDK` browser calling, Programmable Voice TwiML
-- **Workstation Console:** Two-pane CAD dispatch desk featuring a municipal street map with staged unit progression, a time-coded Voice Log with `CUT +Xs` splice marks and `UNSAID` caller remainders, a dual-channel `VOICE`/`DTMF` Signal Tape, and self-hosted IBM Plex typography
-- **Runtime:** Cloudflare Workers + SQLite-backed Durable Objects (`CallSessionDO` per board session with WebSocket Hibernation metadata and `ping`/`pong` auto-response, `BudgetGuardDO` for concurrency, daily caps, and atomic IP/global auth throttling) + React 19 + Tailwind CSS v4
-- **Scenarios (3 Replayable 90-120s Shifts):**
-  1. `Kitchen fire`: Apartment Kitchen Grease Fire (`418 Oak Street, Apt 4B`, stop water pour)
-  2. `Disabled vehicle · bridge`: Harbor Bridge Blind-Lane Spinout (`Northbound Harbor Bridge, MP 6`, keep seatbelt locked)
-  3. `Missing child · park`: Missing Child at Redwood Trailhead (`East Boathouse Trail`, hold last-seen perimeter)
+- **3 Distinct Caller Voices + Narrator Debrief Loop:** Each scenario runs its own ElevenLabs voice (Devon Kowalski, Nadia Okafor, Arthur Pendelton) via `ConversationRelay`, while post-call scoring and coaching tips switch to Amazon Polly (`Polly.Matthew-Neural`) using `HandoffData` on `<Connect action>`, followed by a `<Gather>` prompt (`1` retry, `2` next scenario).
+- **Live Answering Window & Audio Cues:** Live PSTN/WebRTC calls omit `welcomeGreeting` to avoid cutting off the opening panic monologue. Twilio plays `public/audio/ring.mp3` first and waits for the dispatcher greeting before starting the caller monologue, injects `radio-dispatch.mp3` on DTMF dispatch, and plays `siren-approach.mp3` when the primary unit reaches `ETA <= 6s`.
+- **Scored Barge-In & Non-Interrupting DTMF:** `interruptible="speech"` and `dtmfDetection="true"` let dispatchers interrupt panic mid-sentence (recording `CUT +Xs` and verbatim `UNSAID` remainder) while routing units on the keypad without silencing caller audio.
+- **25-Second Consequence Escalation:** If the dispatcher misses the life-safety directive by `25s`, the incident escalates in-character (cabinets ignite, passing truck clips mirror, grandfather leaves trailhead), panic spikes to `>= 96`, and the CAD incident marker switches to a red danger halo.
+- **Hybrid Fact Extraction & Latency Telemetry:** Deterministic regex gating combines with streaming LLM `[[L,C,H,S]]` bracket tags (stripped before TTS) so natural dispatcher phrasings count accurately. Review sheets display measured `AI p50 / p90` response latency.
+- **Calendar-Aware Budget Guard:** `BudgetGuardDO` caps live usage at `15 min/day` before judging, lifts the cap to `45 min/day` during `Feb 4 to Feb 16, 2027`, limits callers to `3` calls per `24h` window and `3` minutes per call, checks Twilio balance against a `$4.00` floor on a daily Cron Trigger (`0 12 * * *`), and releases call leases via `/api/twilio/status`.
 
 ## Architecture
 
 ```
-(A) US PSTN Phone Number  --> <Gather numDigits="6"> (links optional 6-digit board code)
-(B) Browser WebRTC SDK    --+-> BudgetGuardDO (concurrency, 45m/day cap, atomic auth limits)
-(C) Optional US Outbound  --+        |
-                                     v
-                       TwiML <Connect><ConversationRelay>
-                                     | (wss:// /ws/relay + X-Twilio-Signature + mode tag)
-                                     v
-                      CallSessionDO (SQLite Durable Object + Hibernation persistence)
-                        |-- AbortController cancels LLM stream immediately on `interrupt`
-                        |-- Records measured cut timestamps & computes `unspokenText` remainder
-                        |-- Question-gated fact extractor + staged unit routing (`alarm()`)
-                        +-- Broadcasts live state via `/ws/board` (404/4404 purge recovery)
+(A) US PSTN +1 (814) 743-9219 --> <Gather numDigits="1"> ("not 911", 1/2/3 or 0 board link)
+(B) Browser WebRTC SDK        --+-> BudgetGuardDO (15m/45m daily cap, 3/24h quota, cron floor)
+(C) Optional US Outbound      --+        |
+                                         v
+                    <Play> ring.mp3 --> <Connect action="/api/twilio/connect-action">
+                                          <ConversationRelay interruptible="speech" dtmfDetection="true">
+                                            | (wss:// /ws/relay + X-Twilio-Signature + mode tag)
+                                            v
+                               CallSessionDO (SQLite Durable Object + Hibernation persistence)
+                                 |-- Holds opening monologue during live answering window
+                                 |-- Aborts active LLM stream immediately on `interrupt`
+                                 |-- Hybrid regex + [[L,C,H,S]] tag parser & 25s escalation
+                                 |-- Injects radio-dispatch.mp3 & siren-approach.mp3 via `play`
+                                 +-- Sends HandoffData grade/tip to Polly narrator post-call loop
 ```
 
-### Dual-Channel Barge-In & Budget Protection
+### Scenarios (3 Replayable Shifts, 3-Minute Cap)
 
-1. **Exact Interrupt Synchronization:** When a dispatcher talks over the AI NPC, ConversationRelay emits `{ "type": "interrupt", "utteranceUntilInterrupt": "..." }`. `CallSessionDO` immediately aborts active token generation, truncates the stored transcript turn verbatim, persists the remaining unvoiced tail (`unspokenText`), and records measured cut timestamps so subsequent LLM responses stay anchored to heard speech.
-2. **Non-Interrupting DTMF Dispatch:** `<ConversationRelay interruptible="speech" dtmfDetection="true">` allows key presses (`1`, `2`, `3`, `9`) to stage Fire, EMS, and Patrol units on the CAD map without cutting off caller speech, holding units at `35%` perimeter progress until the dispatcher locks the incident address.
-3. **Three-Path Judge Testing + Budget Guard:**
-   - **Call from phone:** Dial the Twilio US number and optionally enter your 6-digit Board Link Code via `<Gather>` (or press `#` for solo audio). Protected by HMAC-hashed caller quotas, 5-minute call limit, and post-speech idle hangup.
-   - **Call from browser (WebRTC):** Access-code gated `@twilio/voice-sdk` fallback (120s token TTL). Enforces a 16-character minimum `JUDGE_ACCESS_CODE` and atomic rate limiting (`10` wrong attempts/IP and `200` global per 15 minutes; valid codes refund their attempt).
-   - **Optional US/Canada Outbound (`OUTBOUND_ENABLED=false` by default):** Restricted to standard `+1` North American numbers (`TimeLimit=330`, destination daily cap, outbound lease reuse across webhook callbacks, rejecting international and high-risk NANP area codes such as `900`, `809`, `876`).
-   - **Global Circuit Breaker:** On-demand (60s cached) Twilio Balance check failing safe below `$4.00`, `45 min/day` live cap, `3` max concurrent calls, `16 KB` WebSocket frame cap, `30/10m` IP session creation limit, or `KILL_SWITCH=true` serves a graceful fallback.
+1. `Kitchen fire`: Apartment Kitchen Grease Fire (`418 Oak Street, Apt 4B`, Devon Kowalski, stop water pour)
+2. `Disabled vehicle · bridge`: Harbor Bridge Blind-Lane Spinout (`Northbound Harbor Bridge, MP 6`, Nadia Okafor, stay belted inside vehicle)
+3. `Missing child · park`: Missing Child at Redwood Trailhead (`East Boathouse Trail`, Arthur Pendelton, hold last-seen position)
+
+### Security & Budget Controls
+
+- **Inbound Call Guard:** Cold PSTN calls run through the 1-digit `<Gather>` menu ending in `<Hangup/>` before any Durable Object lease or WebSocket relay opens, blocking robocall drain.
+- **Browser WebRTC Gate:** Requires a server-side `JUDGE_ACCESS_CODE` (`>= 16` chars, provided only in private judging notes) to mint 120s Twilio Voice SDK tokens. Atomic rate limiting caps wrong attempts at `10/IP` and `200` global per 15 minutes; valid codes refund their attempt.
+- **Outbound Disabled by Default:** `OUTBOUND_ENABLED=false` unless explicitly enabled; restricts targets to standard `+1` US/Canada numbers (`TimeLimit=330`, destination quota, high-risk NANP area codes blocked).
+- **Signature & Frame Validation:** All Twilio webhooks and live `/ws/relay` upgrades validate `X-Twilio-Signature`; WebSocket frames cap at `16 KB`; `KILL_SWITCH=true` or reaching the `$4.00` balance floor returns a clean spoken fallback.
 
 ## Local Setup & Browser Practice Mode
 
-The project includes a zero-cost **Browser Practice Simulator** (`src/client/lib/simulator-relay.ts`) that speaks the exact ConversationRelay JSON WebSocket protocol (`setup`, `text`, `interrupt`, `prompt`, `dtmf`, `end`) over `/ws/relay?mode=sim`, paired with browser Web Speech TTS/STT and synthesized WebAudio DTMF tones.
+The repository ships a zero-cost **Browser Practice Simulator** (`src/client/lib/simulator-relay.ts`) that speaks the exact ConversationRelay JSON WebSocket protocol (`setup`, `text`, `interrupt`, `prompt`, `dtmf`, `play`, `end`) over `/ws/relay?mode=sim`, paired with browser Web Speech TTS/STT and synthesized WebAudio DTMF tones.
 
 ### Prerequisites
 
@@ -81,11 +91,11 @@ Open the local URL printed in your terminal (`https://hold-the-line.localhost` w
 
 ### Optional Live Twilio & LLM Credentials
 
-Copy `.dev.vars.example` to `.dev.vars` (never commit `.dev.vars`) and populate `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `JUDGE_ACCESS_CODE` (`>= 16` characters), `CALLER_HASH_SALT`, and optionally `GROQ_API_KEY` / `GEMINI_API_KEY`. When LLM keys are omitted or exceed the first-token timeout, the worker falls back automatically to its deterministic character dialogue engine.
+Copy `.dev.vars.example` to `.dev.vars` (never commit `.dev.vars`) and populate `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`, `TWILIO_API_KEY_SID`, `TWILIO_API_KEY_SECRET`, `TWILIO_TWIML_APP_SID`, `JUDGE_ACCESS_CODE` (`>= 16` characters), `CALLER_HASH_SALT`, and optionally `GROQ_API_KEY` / `GEMINI_API_KEY`. When LLM keys are omitted or exceed the first-token timeout, the worker falls back automatically to its deterministic character dialogue engine.
 
 ## Verification
 
-Run type generation & checks, production build, Vitest unit tests, Wrangler WebSocket E2E verification, and Playwright UI geometry tests:
+Run type generation and checks, production build, Vitest unit tests, Wrangler WebSocket E2E verification, and Playwright UI geometry tests:
 
 ```bash
 npm run typecheck
@@ -97,4 +107,4 @@ npm run test:e2e:ui
 
 ## Disclaimer
 
-Hold the Line is a fictionalized training and technical demonstration simulation using synthetic addresses, phone numbers (`555-01xx`), and generic call-control checks. It is not affiliated with or certified under proprietary emergency dispatch medical/fire protocol systems.
+Hold the Line is a fictionalized training and technical demonstration simulation using synthetic addresses, phone numbers (`555-01xx`), and generic call-control checks. It is not affiliated with or certified under proprietary emergency dispatch medical or fire protocol systems.
