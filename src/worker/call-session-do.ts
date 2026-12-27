@@ -42,6 +42,11 @@ const OPENING_ANSWER_WINDOW_MS = 4_500;
 const UNHEARD_REPLY_MAX_MS = 300;
 // Talking over the first words of the opening line is a collision, not a barge-in.
 const OPENING_COLLISION_MAX_MS = 1_500;
+// Later than this, a zero-length interruption is about a reply that already played.
+const UNHEARD_REPORT_WINDOW_MS = 3_000;
+// Upper bounds, in case the event that ends the dispatcher's turn never arrives.
+const DISPATCHER_SPEECH_MAX_MS = 10_000;
+const DISPATCHER_WORDS_WAIT_MS = 3_000;
 const GREETING_CONTINUES_MS = 1_500;
 // Speech end is an estimate that starts before the audio does.
 const CUE_QUIET_MARGIN_MS = 1_500;
@@ -57,7 +62,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     unheard: boolean;
     openingStartedAtMs?: number;
     unprompted?: boolean;
+    sentAtMs?: number;
   } | null = null;
+  private dispatcherSpeakingUntilMs = 0;
   private pendingCue: string | null = null;
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
@@ -253,6 +260,10 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     await this.ctx.storage.setAlarm(purgeAtMs);
   }
 
+  private isDispatcherSpeaking(): boolean {
+    return Date.now() < this.dispatcherSpeakingUntilMs;
+  }
+
   /** Sends a sound effect only while the caller is quiet, because Twilio stops speech to play it. */
   private playCue(file: string): void {
     const snap = this.loadState();
@@ -261,16 +272,17 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       return;
     }
     if (
+      this.isDispatcherSpeaking() ||
       snap.activeCallerTurnId !== null ||
       Date.now() < (snap.speakingUntilMs ?? 0) + CUE_QUIET_MARGIN_MS
     ) {
       this.pendingCue = file;
       return;
     }
-    this.sendCue(file, true);
+    this.sendCue(file);
   }
 
-  private sendCue(file: string, preemptible: boolean): void {
+  private sendCue(file: string, leadsIntoSpeech = false): void {
     this.pendingCue = null;
     const publicOrigin = this.getPublicOrigin();
     if (this.loadState().mode === "sim" || !publicOrigin) return;
@@ -278,7 +290,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       type: "play",
       source: `${publicOrigin}/audio/${file}`,
       loop: 1,
-      preemptible
+      preemptible: !leadsIntoSpeech,
+      ...(leadsIntoSpeech ? { interruptible: false as const } : {})
     });
   }
 
@@ -289,6 +302,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       requiredPhrases: [],
       tokenSent: true,
       unheard: false,
+      sentAtMs: nowMs,
       openingStartedAtMs: nowMs
     };
     this.setPendingTurnFullText(begun.openingMonologue);
@@ -388,6 +402,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     this.abortActiveGeneration();
     this.pendingReply = null;
     this.pendingCue = null;
+    this.dispatcherSpeakingUntilMs = 0;
     this.setPendingTurnFullText(null);
     this.setActiveLeaseId(null);
     this.setOpeningPendingUntilMs(null);
@@ -634,6 +649,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         accumulated += token;
         if (this.pendingReply?.turnId === plan.turnId && token.length > 0) {
           this.pendingReply.tokenSent = true;
+          this.pendingReply.sentAtMs ??= Date.now();
         }
         this.sendRelay({
           type: "text",
@@ -746,11 +762,25 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       return;
     }
 
+    if (msg.type === "info") {
+      if (msg.name === "clientSpeaking") {
+        const speaking = msg.value === "on" || msg.value === true;
+        this.dispatcherSpeakingUntilMs =
+          Date.now() +
+          (speaking ? DISPATCHER_SPEECH_MAX_MS : DISPATCHER_WORDS_WAIT_MS);
+      }
+      return;
+    }
+
     if (msg.type === "interrupt") {
       if (this.getOpeningPendingUntilMs() !== null) {
         return;
       }
-      this.abortActiveGeneration();
+      const nowMs = Date.now();
+      this.dispatcherSpeakingUntilMs = Math.max(
+        this.dispatcherSpeakingUntilMs,
+        nowMs + DISPATCHER_WORDS_WAIT_MS
+      );
       const current = this.loadState();
       const durationMs =
         msg.durationUntilInterruptMs ?? msg.durationUntilInterrupt ?? 0;
@@ -758,6 +788,14 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         durationMs <= UNHEARD_REPLY_MAX_MS &&
         (msg.utteranceUntilInterrupt ?? "").trim() === "";
       const reply = this.pendingReply;
+      if (
+        heardNothing &&
+        reply?.sentAtMs !== undefined &&
+        nowMs - reply.sentAtMs > UNHEARD_REPORT_WINDOW_MS
+      ) {
+        return;
+      }
+      this.abortActiveGeneration();
       const openingCollision =
         reply?.openingStartedAtMs !== undefined &&
         durationMs <= OPENING_COLLISION_MAX_MS;
@@ -805,6 +843,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       if (!msg.last) {
         return;
       }
+      this.dispatcherSpeakingUntilMs = 0;
       if (this.getOpeningPendingUntilMs() !== null) {
         this.setOpeningPendingUntilMs(null);
         const nowMs = Date.now();
@@ -1094,7 +1133,11 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       return;
     }
 
-    const outcome = applyTick(current, Date.now());
+    const outcome = applyTick(
+      current,
+      Date.now(),
+      this.isDispatcherSpeaking()
+    );
     if (outcome.changed) {
       this.saveState(outcome.state);
       this.broadcastSnapshot(outcome.state);
@@ -1103,11 +1146,12 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     const cue = outcome.playSfx === "siren" ? SIREN_CUE : this.pendingCue;
     if (outcome.completed) {
       // Last chance for the siren: it leads into the closing line.
-      const callerQuiet =
+      const lineQuiet =
+        !this.isDispatcherSpeaking() &&
         current.activeCallerTurnId === null &&
         Date.now() >= (current.speakingUntilMs ?? 0);
-      if (cue === SIREN_CUE && callerQuiet) {
-        this.sendCue(cue, false);
+      if (cue === SIREN_CUE && lineQuiet) {
+        this.sendCue(cue, true);
       }
       this.pendingCue = null;
     } else if (cue) {
@@ -1121,6 +1165,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         requiredPhrases: [],
         tokenSent: true,
         unheard: false,
+        sentAtMs: Date.now(),
         unprompted: true
       };
       const spoken = normalizeForSpeech(outcome.unpromptedSpeech.text);

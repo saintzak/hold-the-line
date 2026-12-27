@@ -280,6 +280,68 @@ describe("live session turn-taking and data retention", () => {
     expect(linesBy("caller", snapshot)).not.toContain(linesBy("caller", nudged).at(-1));
   });
 
+  it("keeps a reply the dispatcher heard in full when the next question starts later", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAtMs = Date.UTC(2027, 0, 5, 12);
+    vi.setSystemTime(startedAtMs);
+    const call = await connectPhone();
+    await call.say("911, what is your emergency?");
+    vi.setSystemTime(startedAtMs + 14_000);
+    await call.say("What is your exact street address and apartment?");
+    vi.setSystemTime(startedAtMs + 24_700);
+    await call.deliver({
+      type: "interrupt",
+      utteranceUntilInterrupt: "",
+      durationUntilInterruptMs: 0
+    });
+    await call.say("Confirm your callback phone number.");
+
+    const snapshot = await call.session.getSnapshot(BOARD_ID);
+    expect(linesBy("dispatcher", snapshot).slice(1)).toEqual([
+      "What is your exact street address and apartment?",
+      "Confirm your callback phone number."
+    ]);
+    const replies = linesBy("caller", snapshot);
+    expect(replies).toHaveLength(3);
+    expect(replies[1]).toContain("418 Oak Street");
+    expect(snapshot.interruptCount).toBe(0);
+  });
+
+  it.each([
+    ["an interruption", { type: "interrupt", utteranceUntilInterrupt: "", durationUntilInterruptMs: 0 }],
+    ["a speaker event", { type: "info", name: "clientSpeaking", value: "on" }]
+  ])("does not end the call over a dispatcher who is mid-sentence, after %s", async (_label, signal) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAtMs = Date.UTC(2027, 0, 5, 12);
+    vi.setSystemTime(startedAtMs);
+    const call = await connectPhone();
+    await call.say("911, what is your emergency?");
+    await call.say("What is your exact address?");
+    await call.deliver({ type: "dtmf", digit: "1" });
+    const unit = async () =>
+      (await call.session.getSnapshot(BOARD_ID)).units.find((u) => u.id === "E-14");
+    let nowMs = startedAtMs;
+    const tick = async () => {
+      nowMs += 1_000;
+      vi.setSystemTime(nowMs);
+      await call.session.alarm();
+    };
+    // A question here keeps the caller from filling the silence near the arrival.
+    while (nowMs < startedAtMs + 9_000) await tick();
+    await call.say("Confirm your callback phone number.");
+    while (nowMs < startedAtMs + 17_000) await tick();
+    expect((await unit())?.status).toBe("EN_ROUTE");
+    await call.deliver(signal);
+    await tick();
+    await tick();
+    expect((await unit())?.status).toBe("ON_SCENE");
+    expect((await call.session.getSnapshot(BOARD_ID)).status).toBe("ACTIVE");
+
+    await call.say("Which floor are you on?");
+    for (let i = 0; i < 9; i += 1) await tick();
+    expect((await call.session.getSnapshot(BOARD_ID)).status).toBe("COMPLETED");
+  });
+
   it("plays a waiting siren ahead of the closing line", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const startedAtMs = Date.UTC(2027, 0, 5, 12);

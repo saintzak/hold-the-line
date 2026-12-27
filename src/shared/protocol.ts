@@ -198,7 +198,15 @@ export interface ConversationRelayErrorMessage {
   description?: string;
 }
 
+/** Sent when the TwiML asks for `speaker-events`. Twilio does not document the shape of `value`. */
+export interface ConversationRelayInfoMessage {
+  type: "info";
+  name?: string;
+  value?: unknown;
+}
+
 export type ConversationRelayInboundMessage =
+  | ConversationRelayInfoMessage
   | ConversationRelaySetupMessage
   | ConversationRelayPromptMessage
   | ConversationRelayInterruptMessage

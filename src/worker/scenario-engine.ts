@@ -83,7 +83,7 @@ export function computeUnspokenRemainder(
   if (lowerFull.startsWith(lowerHeard)) {
     const nextChar = full[cleanHeard.length];
     if (!nextChar || /[\s,;.!?\u2014\-]/.test(nextChar)) {
-      return full.slice(cleanHeard.length).replace(/^[\s\u2014\-]+/, "").trim();
+      return full.slice(cleanHeard.length).replace(/^[\s\u2014\-.,;:!?]+/, "").trim();
     }
     const lastWordBoundary = cleanHeard.search(/\S+$/);
     if (lastWordBoundary >= 0) {
@@ -966,11 +966,11 @@ export function computeDebrief(state: SessionSnapshot): DebriefReport {
     state.controlTakenAtMs !== null && state.controlTakenAtMs <= earlyWindowMs;
   const hasAnyControl = state.controlTakenAtMs !== null || state.interruptCount > 0;
   const controlScore = hasEarlyControl ? 20 : hasAnyControl ? 14 : 6;
-  const controlTs =
-    state.controlTakenAtMs !== null
-      ? formatElapsedMmSs(state.controlTakenAtMs)
-      : "--:--";
   const interruptedTurn = state.transcript.find((t) => t.interrupted);
+  const controlAtMs =
+    state.controlTakenAtMs ?? interruptedTurn?.interruptedAtMs ?? null;
+  const controlTs =
+    controlAtMs !== null ? formatElapsedMmSs(controlAtMs) : "--:--";
   const controlEvidence = interruptedTurn
     ? `Interrupted caller at ${controlTs}: "${interruptedTurn.text}"`
     : "Waited passively without cutting into initial panic monologue";
@@ -1038,7 +1038,7 @@ export function computeDebrief(state: SessionSnapshot): DebriefReport {
       score: controlScore,
       maxScore: 20,
       passed: controlScore >= 14,
-      timestampMs: state.controlTakenAtMs,
+      timestampMs: controlAtMs,
       timestampLabel: controlTs,
       evidence: controlEvidence
     },
@@ -1182,7 +1182,12 @@ export function completeSession(
   return state;
 }
 
-export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcome {
+/** While the dispatcher is talking, the caller neither fills the silence nor ends the call. */
+export function applyTick(
+  prevState: SessionSnapshot,
+  nowMs: number,
+  dispatcherSpeaking = false
+): TickOutcome {
   if (prevState.status === "COMPLETED") {
     if (prevState.pendingEndAtMs !== null && nowMs >= prevState.pendingEndAtMs) {
       const state = cloneState(prevState);
@@ -1338,13 +1343,14 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
   }
 
   if (primaryOnScene) {
-    const callerQuiet =
+    const lineQuiet =
+      !dispatcherSpeaking &&
       state.activeCallerTurnId === null &&
       (state.speakingUntilMs === null || nowMs >= state.speakingUntilMs);
     const waitedPastCap =
       primaryArrivedAtMs !== null &&
       elapsed - primaryArrivedAtMs >= ARRIVAL_SPEECH_WAIT_CAP_MS;
-    if (callerQuiet || waitedPastCap) {
+    if (lineQuiet || waitedPastCap) {
       state.panicLevel = 14;
       const done = completeSession(
         state,
@@ -1374,7 +1380,10 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
   ) {
     const escalationOverdue =
       elapsed >= scenario.escalation.atMs + ESCALATION_GRACE_MS;
-    if (state.activeCallerTurnId === null || escalationOverdue) {
+    if (
+      (state.activeCallerTurnId === null && !dispatcherSpeaking) ||
+      escalationOverdue
+    ) {
       const turnId = `caller-${state.transcript.length + 1}`;
       const escLine = scenario.escalation.line;
       state.escalatedAtMs = elapsed;
@@ -1399,6 +1408,7 @@ export function applyTick(prevState: SessionSnapshot, nowMs: number): TickOutcom
     SILENCE_PRESSURE_MS * (state.silencePromptsSent + 1);
   if (
     unpromptedSpeech === null &&
+    !dispatcherSpeaking &&
     state.activeCallerTurnId === null &&
     state.silencePromptsSent < 2 &&
     idleMs >= nextSilenceThreshold
