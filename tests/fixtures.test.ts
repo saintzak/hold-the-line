@@ -609,7 +609,6 @@ describe("Engine-generated UI fixtures", () => {
       webrtcConfigured: false,
       outboundEnabled: false,
       killSwitchActive: false,
-      phoneNumberDisplay: "+18147439219",
       scenarios: SCENARIO_SUMMARIES
     };
 

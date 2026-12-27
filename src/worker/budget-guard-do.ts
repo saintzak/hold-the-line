@@ -3,12 +3,12 @@ import {
   LEASE_TTL_MS,
   LINK_CODE_TTL_MS,
   MAX_CONCURRENT_LIVE_CALLS,
-  MIN_SAFE_BALANCE_USD,
   checkRateLimit,
   consumeAuthAttempt,
   evaluateAndAcquireLiveCall,
   evaluateInboundMenuPermit,
   getDailyLiveSecondsLimit,
+  getMinBalanceUsd,
   getUtcDayKey,
   isRateLimited,
   registerBoardLinkSafe,
@@ -371,6 +371,7 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
     }
 
     const now = Date.now();
+    const minBalanceUsd = getMinBalanceUsd(now);
     const cached = this.ctx.storage.sql
       .exec<{ balance_usd: number; checked_at_ms: number }>(
         "SELECT balance_usd, checked_at_ms FROM balance_cache WHERE id = 1"
@@ -379,7 +380,7 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
 
     if (cached && now - cached.checked_at_ms < BALANCE_CACHE_TTL_MS) {
       return {
-        ok: cached.balance_usd >= MIN_SAFE_BALANCE_USD,
+        ok: cached.balance_usd >= minBalanceUsd,
         balanceUsd: cached.balance_usd
       };
     }
@@ -396,7 +397,7 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
       );
       if (!res.ok) {
         const cachedOk = cached
-          ? cached.balance_usd >= MIN_SAFE_BALANCE_USD
+          ? cached.balance_usd >= minBalanceUsd
           : true;
         return { ok: cachedOk, balanceUsd: cached?.balance_usd ?? null };
       }
@@ -404,7 +405,7 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
       const parsed = Number.parseFloat(data.balance ?? "");
       if (!Number.isFinite(parsed)) {
         const cachedOk = cached
-          ? cached.balance_usd >= MIN_SAFE_BALANCE_USD
+          ? cached.balance_usd >= minBalanceUsd
           : true;
         return { ok: cachedOk, balanceUsd: cached?.balance_usd ?? null };
       }
@@ -418,12 +419,12 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
         now
       );
       return {
-        ok: parsed >= MIN_SAFE_BALANCE_USD,
+        ok: parsed >= minBalanceUsd,
         balanceUsd: parsed
       };
     } catch {
       const cachedOk = cached
-        ? cached.balance_usd >= MIN_SAFE_BALANCE_USD
+        ? cached.balance_usd >= minBalanceUsd
         : true;
       return { ok: cachedOk, balanceUsd: cached?.balance_usd ?? null };
     }

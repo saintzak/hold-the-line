@@ -30,14 +30,6 @@ function formatGroupedCode(code: string): string {
   return code;
 }
 
-function formatDisplayPhone(raw: string): string {
-  const m = /^\+1(\d{3})(\d{3})(\d{4})$/.exec(raw.trim());
-  if (m) {
-    return `+1 (${m[1]}) ${m[2]}-${m[3]}`;
-  }
-  return raw;
-}
-
 const JUDGE_CODE_STORAGE_KEY = "htl_judge_access_code";
 
 function readStoredJudgeCode(): string {
@@ -65,7 +57,6 @@ export function LineQueue({
   const [outboundPhone, setOutboundPhone] = useState("");
   const [callingOutbound, setCallingOutbound] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [copiedPhone, setCopiedPhone] = useState(false);
 
   function updateAccessCode(next: string) {
     setAccessCode(next);
@@ -82,14 +73,6 @@ export function LineQueue({
   }
 
   const scenarios: ScenarioSummary[] = config?.scenarios ?? [];
-
-  function handleCopyPhone() {
-    if (!navigator.clipboard || !config?.phoneNumberDisplay) return;
-    void navigator.clipboard.writeText(config.phoneNumberDisplay).then(() => {
-      setCopiedPhone(true);
-      setTimeout(() => setCopiedPhone(false), 1600);
-    });
-  }
 
   function handleCopyCode() {
     if (!navigator.clipboard) return;
@@ -317,30 +300,10 @@ export function LineQueue({
                   <span className="font-mono text-xs text-ink-3">READY</span>
                 </div>
 
-                {config?.phoneNumberDisplay && (
-                  <div className="flex items-center justify-between gap-3 border-b border-hairline pb-3">
-                    <div className="min-w-0">
-                      <div className="text-xs text-ink-3">
-                        Twilio US voice line
-                      </div>
-                      <div className="mt-0.5 truncate font-mono text-[22px] leading-tight font-semibold tracking-tight text-ink-1 tabular-nums sm:text-[26px]">
-                        {formatDisplayPhone(config.phoneNumberDisplay)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleCopyPhone}
-                      className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-[4px] border border-hairline bg-plane-1 px-3 text-xs font-medium text-ink-1 transition hover:border-hairline-strong"
-                    >
-                      {copiedPhone ? (
-                        <Check className="h-3.5 w-3.5 text-ink-1" weight="bold" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" weight="bold" />
-                      )}
-                      <span>{copiedPhone ? "Copied" : "Copy"}</span>
-                    </button>
-                  </div>
-                )}
+                <p className="border-b border-hairline pb-3 text-xs leading-relaxed text-ink-2">
+                  Judges: the US phone number is in the Devpost testing
+                  instructions.
+                </p>
 
                 <div className="text-xs leading-relaxed text-ink-2">
                   Press 1, 2, or 3 to pick an emergency, or press 0 and enter
@@ -443,8 +406,8 @@ export function LineQueue({
                   className="w-full rounded-[4px] border border-hairline bg-plane-1 px-3 py-2 font-mono text-sm text-ink-1 placeholder:text-ink-3 focus:border-hairline-strong focus:outline-none"
                 />
                 <p className="text-xs text-ink-3">
-                  Judge code is in Devpost testing instructions. No code? Dial
-                  the phone number or use Simulator.
+                  Judge code is in the Devpost testing instructions. No code? Use
+                  the Simulator.
                 </p>
                 <button
                   type="button"

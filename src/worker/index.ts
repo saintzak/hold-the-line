@@ -179,7 +179,6 @@ function buildConfigStatus(env: AppEnv): ConfigStatusResponse {
     webrtcConfigured,
     outboundEnabled,
     killSwitchActive: env.KILL_SWITCH === "true",
-    phoneNumberDisplay: env.TWILIO_PHONE_NUMBER?.trim() || null,
     scenarios: SCENARIO_SUMMARIES
   };
 }

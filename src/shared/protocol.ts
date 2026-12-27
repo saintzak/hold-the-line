@@ -253,7 +253,6 @@ export interface ConfigStatusResponse {
   webrtcConfigured: boolean;
   outboundEnabled: boolean;
   killSwitchActive: boolean;
-  phoneNumberDisplay: string | null;
   scenarios: ScenarioSummary[];
 }
 

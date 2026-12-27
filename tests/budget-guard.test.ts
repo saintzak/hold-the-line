@@ -180,7 +180,7 @@ describe("Budget guard leases, concurrency, daily cap & board link collision", (
     expect(afterRelease.allowed).toBe(true);
   });
 
-  it("refuses 7th call from the same hashed caller, low balance, and exhausted daily minutes", () => {
+  it("refuses calls past the per-caller quota, low balance, and exhausted daily minutes", () => {
     const store = new InMemoryBudgetStore();
     const t0 = 1_700_000_000_000;
 
@@ -197,15 +197,15 @@ describe("Budget guard leases, concurrency, daily cap & board link collision", (
       releaseLiveCallLease(store, `CALL_${i}`, 10, t0 + i * 1000 + 10_000);
     }
 
-    const seventh = evaluateAndAcquireLiveCall(store, {
-      leaseId: "CALL_7",
+    const overQuota = evaluateAndAcquireLiveCall(store, {
+      leaseId: "CALL_OVER_QUOTA",
       channel: "pstn",
       callerHash: "repeat-caller",
       balanceOk: true,
       killSwitchActive: false,
       nowMs: t0 + 100_000
     });
-    expect(seventh.allowed).toBe(false);
+    expect(overQuota.allowed).toBe(false);
 
     const lowBalance = evaluateAndAcquireLiveCall(store, {
       leaseId: "CALL_LOW",

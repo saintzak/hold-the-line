@@ -5,11 +5,14 @@ vi.mock("cloudflare:workers", () => ({
 }));
 
 import {
+  JUDGING_RESERVE_USD,
   JUDGING_START_UTC_MS,
+  MAX_CONCURRENT_LIVE_CALLS,
   MAX_DAILY_LIVE_SECONDS,
   MIN_SAFE_BALANCE_USD,
   PRE_JUDGING_DAILY_LIVE_SECONDS,
-  getDailyLiveSecondsLimit
+  getDailyLiveSecondsLimit,
+  getMinBalanceUsd
 } from "../src/worker/budget-logic";
 import {
   buildConnectActionTwiml,
@@ -88,7 +91,7 @@ describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-wind
     expect(xml).toContain("press 2 for the next scenario");
   });
 
-  it("enforces 15 min/day pre-judging and 45 min/day during judging so $25 lasts past Feb 16", () => {
+  it("raises the daily cap from 15 to 45 minutes only during judging", () => {
     const jan28 = Date.UTC(2027, 0, 28, 12, 0, 0);
     const feb06 = Date.UTC(2027, 1, 6, 12, 0, 0);
     const feb20 = Date.UTC(2027, 1, 20, 12, 0, 0);
@@ -99,11 +102,19 @@ describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-wind
     );
     expect(getDailyLiveSecondsLimit(feb06)).toBe(MAX_DAILY_LIVE_SECONDS);
     expect(getDailyLiveSecondsLimit(feb20)).toBe(PRE_JUDGING_DAILY_LIVE_SECONDS);
+  });
 
-    // Simulate 10 pre-judging days (Jan 25 - Feb 3) at 15 min/day + 3 monthly rentals ($3.45)
-    const ratePerMin = 0.08;
-    const preJudgingSpend = 10 * (PRE_JUDGING_DAILY_LIVE_SECONDS / 60) * ratePerMin;
-    const balanceAtJudgingStart = 25.0 - 3.45 - preJudgingSpend;
-    expect(balanceAtJudgingStart).toBeGreaterThanOrEqual(MIN_SAFE_BALANCE_USD + 5.0);
+  it("holds a judging reserve until judging starts, then releases it", () => {
+    expect(getMinBalanceUsd(JUDGING_START_UTC_MS - 1)).toBe(JUDGING_RESERVE_USD);
+    expect(getMinBalanceUsd(JUDGING_START_UTC_MS)).toBe(MIN_SAFE_BALANCE_USD);
+
+    // List price: $0.07 ConversationRelay + $0.0085 US local inbound.
+    const usdPerMinute = 0.0785;
+    const reservedMinutes =
+      (JUDGING_RESERVE_USD - MIN_SAFE_BALANCE_USD) / usdPerMinute;
+    expect(reservedMinutes).toBeGreaterThanOrEqual(60);
+
+    const inFlightExposureUsd = MAX_CONCURRENT_LIVE_CALLS * 3 * usdPerMinute;
+    expect(MIN_SAFE_BALANCE_USD).toBeGreaterThanOrEqual(inFlightExposureUsd);
   });
 });

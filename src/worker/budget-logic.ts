@@ -1,5 +1,6 @@
 export const CALLER_WINDOW_MS = 24 * 60 * 60 * 1000;
-export const MAX_CALLS_PER_CALLER_WINDOW = 3;
+// Post-call retry and next-scenario legs each count as one call.
+export const MAX_CALLS_PER_CALLER_WINDOW = 12;
 export const MAX_OUTBOUND_PER_DEST_WINDOW = 3;
 export const MAX_CONCURRENT_LIVE_CALLS = 3;
 export const PRE_JUDGING_DAILY_LIVE_SECONDS = 15 * 60;
@@ -8,7 +9,15 @@ export const JUDGING_START_UTC_MS = Date.UTC(2027, 1, 4, 0, 0, 0);
 export const JUDGING_END_UTC_MS = Date.UTC(2027, 1, 17, 8, 0, 0);
 export const LEASE_TTL_MS = 6 * 60 * 1000;
 export const LINK_CODE_TTL_MS = 6 * 60 * 60 * 1000;
-export const MIN_SAFE_BALANCE_USD = 4.0;
+export const MIN_SAFE_BALANCE_USD = 1.0;
+// Balance held back for judges; earlier calls stop once it is reached.
+export const JUDGING_RESERVE_USD = 6.0;
+
+export function getMinBalanceUsd(nowMs: number): number {
+  return nowMs < JUDGING_START_UTC_MS
+    ? JUDGING_RESERVE_USD
+    : MIN_SAFE_BALANCE_USD;
+}
 
 export function getDailyLiveSecondsLimit(nowMs: number): number {
   if (nowMs >= JUDGING_START_UTC_MS && nowMs <= JUDGING_END_UTC_MS) {

@@ -118,7 +118,6 @@ function LiveConsole() {
   const phaseRef = useRef<"IDLE" | "ACTIVE" | "COMPLETED">("IDLE");
 
   const bootstrapCodeRef = useRef<string | null>(readBootstrapQueryCode());
-  const userPickedModeRef = useRef(bootstrapCodeRef.current !== null);
   const [idleMode, setIdleMode] = useState<IdleChannelMode>(() => {
     if (bootstrapCodeRef.current) {
       try {
@@ -166,18 +165,7 @@ function LiveConsole() {
     simRef.current?.setPanicLevel(panicLevel);
   });
 
-  useEffect(() => {
-    if (
-      !userPickedModeRef.current &&
-      config?.pstnConfigured &&
-      !config.killSwitchActive
-    ) {
-      setIdleMode("pstn");
-    }
-  }, [config]);
-
   function handleSelectMode(next: IdleChannelMode) {
-    userPickedModeRef.current = true;
     setChannelMessage(null);
     clearBoardError();
     if (
