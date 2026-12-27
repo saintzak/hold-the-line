@@ -434,7 +434,11 @@ export function applyInterrupt(
   if (targetTurn) {
     const priorTurnText = targetTurn.text;
     if (utteranceUntilInterrupt.length > 0) {
-      targetTurn.text = utteranceUntilInterrupt;
+      // Twilio joins sentences without a space when it reports what was heard.
+      targetTurn.text = utteranceUntilInterrupt.replace(
+        /([.!?])(?=[A-Z])/g,
+        "$1 "
+      );
     }
     targetTurn.interrupted = true;
     targetTurn.interruptedAfterMs = Math.max(0, Math.round(durationMs));

@@ -450,8 +450,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.sendRelay({
         type: "text",
         token,
-        last,
-        interruptible: true
+        last
       });
       const current = this.loadState();
       const next = appendCallerToken(current, turnId, token, last);
@@ -532,8 +531,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         this.sendRelay({
           type: "text",
           token,
-          last,
-          interruptible: true
+          last
         });
         const current = this.loadState();
         const next = appendCallerToken(current, plan.turnId, token, last);
@@ -693,8 +691,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           type: "play",
           source: `${publicOrigin}/audio/radio-dispatch.mp3`,
           loop: 1,
-          preemptible: true,
-          interruptible: true
+          preemptible: true
         });
       }
       return;
@@ -753,8 +750,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           type: "text",
           token:
             "Dispatch shift turn cap reached. Please press 1, 2, or 3 to route units or wrap up.",
-          last: true,
-          interruptible: true
+          last: true
         });
         return;
       }
@@ -1023,8 +1019,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         type: "play",
         source: `${publicOrigin}/audio/siren-approach.mp3`,
         loop: 1,
-        preemptible: true,
-        interruptible: true
+        preemptible: true
       });
     }
 
@@ -1037,7 +1032,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         type: "text",
         token: spoken,
         last: true,
-        interruptible: !outcome.completed
+        ...(outcome.completed ? { interruptible: false } : {})
       });
       this.sendBoard({
         type: "caller_speech",

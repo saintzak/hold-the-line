@@ -209,7 +209,11 @@ export interface ConversationRelayTextMessage {
   type: "text";
   token: string;
   last?: boolean;
-  interruptible?: boolean;
+  /**
+   * Overrides the TwiML setting, and `true` would also let keypad tones cut the
+   * caller off. Leave it out to keep speech-only barge-in.
+   */
+  interruptible?: false;
 }
 
 export interface ConversationRelayPlayMessage {
@@ -217,7 +221,7 @@ export interface ConversationRelayPlayMessage {
   source: string;
   loop?: number;
   preemptible?: boolean;
-  interruptible?: boolean;
+  interruptible?: false;
 }
 
 export interface ConversationRelayEndMessage {

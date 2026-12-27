@@ -127,6 +127,27 @@ describe("live session turn-taking and data retention", () => {
     ]);
   });
 
+  it("never lets keypad tones override speech-only barge-in", async () => {
+    const call = await startAnsweredCall();
+    await call.say("Turn the burner off and step back.");
+    await call.fake.settle();
+    const sent = call.relay.sent.map(
+      (raw) => JSON.parse(raw) as { type: string; interruptible?: boolean }
+    );
+    expect(sent.filter((message) => message.type === "text").length).toBeGreaterThan(2);
+    expect(sent.filter((message) => message.interruptible === true)).toEqual([]);
+  });
+
+  it("restores the space between sentences in a cut-off reply", async () => {
+    const call = await startAnsweredCall();
+    await call.say("Turn the burner off and step back.");
+    await call.fake.settle();
+    await call.interrupt("Burner is off.Flames stopped", 5304);
+    expect(linesBy("caller", await call.snapshot()).at(-1)).toBe(
+      "Burner is off. Flames stopped"
+    );
+  });
+
   it("deletes the transcript and session metadata 24 hours after the call ends", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2027, 0, 5, 12));
