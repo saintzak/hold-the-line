@@ -154,10 +154,12 @@ export function createRevealTagParser(
 export const STREAM_TOTAL_TIMEOUT_MS = 8_000;
 const GROQ_TTFT_TIMEOUT_MS = 1_200;
 const GEMINI_TTFT_TIMEOUT_MS = 2_000;
+const GEMINI_HEDGE_DELAY_MS = 750;
 const PROVIDER_COOLDOWN_MS = 60_000;
 const providerCooldowns = {
   groqUntil: 0,
-  geminiUntil: 0
+  geminiUntil: 0,
+  geminiHedgeUntil: 0
 };
 
 function shouldCooldownStatus(status: number): boolean {
@@ -173,6 +175,7 @@ function shouldCooldownStatus(status: number): boolean {
 export function resetProviderCooldowns(): void {
   providerCooldowns.groqUntil = 0;
   providerCooldowns.geminiUntil = 0;
+  providerCooldowns.geminiHedgeUntil = 0;
 }
 
 export function normalizeForSpeech(text: string): string {
@@ -232,7 +235,6 @@ async function tryGroqStream(
   signal: AbortSignal,
   ttftTimeoutMs: number,
   totalTimeoutMs: number,
-  emitPrefixOnce: () => void,
   onToken: (token: string, last: boolean) => void,
   onRevealTags?: (keys: FactKey[]) => void
 ): Promise<boolean> {
@@ -249,7 +251,6 @@ async function tryGroqStream(
       if (!receivedFirstToken) {
         receivedFirstToken = true;
         clearTimeout(ttftTimer);
-        emitPrefixOnce();
       }
       onToken(spoken, false);
     }
@@ -356,7 +357,7 @@ async function tryGeminiStream(
   signal: AbortSignal,
   ttftTimeoutMs: number,
   totalTimeoutMs: number,
-  emitPrefixOnce: () => void,
+  hedgeDelayMs: number,
   onToken: (token: string, last: boolean) => void,
   onRevealTags?: (keys: FactKey[]) => void
 ): Promise<boolean> {
@@ -365,7 +366,8 @@ async function tryGeminiStream(
   }
 
   const streamController = new AbortController();
-  const combinedSignal = AbortSignal.any([signal, streamController.signal]);
+  const attempts: AbortController[] = [];
+  let winner: AbortController | null = null;
   let receivedFirstToken = false;
   const tagParser = createRevealTagParser(
     (keys) => onRevealTags?.(keys),
@@ -373,7 +375,6 @@ async function tryGeminiStream(
       if (!receivedFirstToken) {
         receivedFirstToken = true;
         clearTimeout(ttftTimer);
-        emitPrefixOnce();
       }
       onToken(spoken, false);
     }
@@ -386,88 +387,116 @@ async function tryGeminiStream(
   const totalTimer = setTimeout(() => {
     streamController.abort();
   }, totalTimeoutMs);
-  const clearTimers = () => {
-    clearTimeout(ttftTimer);
-    clearTimeout(totalTimer);
+
+  const acceptChunk = (from: AbortController, chunk: string): boolean => {
+    if (winner === null) {
+      winner = from;
+      for (const other of attempts) {
+        if (other !== from) other.abort();
+      }
+    }
+    if (winner !== from) return false;
+    tagParser.push(sanitizeStreamChunk(chunk));
+    return true;
   };
 
-  try {
-    const endpoint =
-      "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse";
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: plan.systemPrompt }] },
-        contents: [{ role: "user", parts: [{ text: plan.userPrompt }] }],
-        generationConfig: {
-          maxOutputTokens: 80,
-          temperature: 0.55,
-          thinkingConfig: { thinkingLevel: "minimal" }
-        }
-      }),
-      signal: combinedSignal
-    });
-
-    if (!res.ok || !res.body) {
-      clearTimers();
-      if (shouldCooldownStatus(res.status)) {
-        providerCooldowns.geminiUntil = Date.now() + PROVIDER_COOLDOWN_MS;
-      }
-      return false;
-    }
-
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split("\n");
-      buffer = lines.pop() ?? "";
-
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith("data:")) continue;
-        const payload = line.slice(5).trim();
-        if (!payload) continue;
-        try {
-          const parsed = JSON.parse(payload) as {
-            candidates?: Array<{
-              content?: { parts?: Array<{ text?: string }> };
-            }>;
-          };
-          const chunk = parsed.candidates?.[0]?.content?.parts?.[0]?.text;
-          if (chunk) {
-            tagParser.push(sanitizeStreamChunk(chunk));
+  const runAttempt = async (isHedge: boolean): Promise<void> => {
+    const attempt = new AbortController();
+    attempts.push(attempt);
+    try {
+      const endpoint =
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse";
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey
+        },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: plan.systemPrompt }] },
+          contents: [{ role: "user", parts: [{ text: plan.userPrompt }] }],
+          generationConfig: {
+            maxOutputTokens: 80,
+            temperature: 0.55,
+            thinkingConfig: { thinkingLevel: "minimal" }
           }
-        } catch {
-          // Ignore partial SSE JSON
+        }),
+        signal: AbortSignal.any([
+          signal,
+          streamController.signal,
+          attempt.signal
+        ])
+      });
+
+      if (!res.ok || !res.body) {
+        if (shouldCooldownStatus(res.status)) {
+          const until = Date.now() + PROVIDER_COOLDOWN_MS;
+          // A refused backup request must not take the primary path offline.
+          if (isHedge) providerCooldowns.geminiHedgeUntil = until;
+          else providerCooldowns.geminiUntil = until;
+        }
+        return;
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line.startsWith("data:")) continue;
+          const payload = line.slice(5).trim();
+          if (!payload) continue;
+          let chunk: string | undefined;
+          try {
+            const parsed = JSON.parse(payload) as {
+              candidates?: Array<{
+                content?: { parts?: Array<{ text?: string }> };
+              }>;
+            };
+            chunk = parsed.candidates?.[0]?.content?.parts?.[0]?.text;
+          } catch {
+            // Ignore partial SSE JSON
+          }
+          if (chunk && !acceptChunk(attempt, chunk)) return;
         }
       }
+    } catch {
+      // Aborted or dropped attempt; the other attempt or the scripted reply takes over
     }
+  };
 
-    clearTimers();
-    tagParser.finish();
-    if (receivedFirstToken) {
-      onToken("", true);
-      return true;
+  let hedge: Promise<void> | null = null;
+  const hedgeTimer = setTimeout(() => {
+    if (
+      winner === null &&
+      !signal.aborted &&
+      !streamController.signal.aborted &&
+      Date.now() >= providerCooldowns.geminiHedgeUntil
+    ) {
+      hedge = runAttempt(true);
     }
-    return false;
-  } catch {
-    clearTimers();
-    tagParser.finish();
-    if (receivedFirstToken && !signal.aborted) {
-      onToken("", true);
-      return true;
-    }
-    return signal.aborted;
+  }, hedgeDelayMs);
+
+  await runAttempt(false);
+  clearTimeout(hedgeTimer);
+  if (hedge) await hedge;
+
+  clearTimeout(ttftTimer);
+  clearTimeout(totalTimer);
+  tagParser.finish();
+  if (receivedFirstToken && !signal.aborted) {
+    onToken("", true);
+    return true;
   }
+  return signal.aborted;
 }
 
 export async function streamTextChunks(
@@ -500,6 +529,7 @@ export async function streamCallerReply(params: {
   chunkDelayMs?: number;
   ttftTimeoutMs?: number;
   totalTimeoutMs?: number;
+  hedgeDelayMs?: number;
   onToken: (token: string, last: boolean) => void;
   onRevealTags?: (keys: FactKey[]) => void;
 }): Promise<"groq" | "gemini" | "scripted-fallback"> {
@@ -508,39 +538,39 @@ export async function streamCallerReply(params: {
   const totalTimeoutMs = params.totalTimeoutMs ?? STREAM_TOTAL_TIMEOUT_MS;
   const groqTtftMs = params.ttftTimeoutMs ?? GROQ_TTFT_TIMEOUT_MS;
   const geminiTtftMs = params.ttftTimeoutMs ?? GEMINI_TTFT_TIMEOUT_MS;
-  let prefixEmitted = false;
+  const hedgeDelayMs = params.hedgeDelayMs ?? GEMINI_HEDGE_DELAY_MS;
+  const groqKey = env.GROQ_API_KEY?.trim();
+  const geminiKey = env.GEMINI_API_KEY?.trim();
 
-  const emitPrefixOnce = () => {
-    if (prefixEmitted) return;
-    const prefix = formatRequiredFactsPrefix(plan.requiredPhrases);
-    if (prefix) {
-      onToken(prefix, false);
-    }
-    prefixEmitted = true;
-  };
+  // The facts the dispatcher just asked for are fixed text, so speak them now
+  // and let the model fill in the rest of the sentence.
+  const prefix = formatRequiredFactsPrefix(plan.requiredPhrases);
+  const prefixEmitted = Boolean(prefix && (groqKey || geminiKey));
+  if (prefixEmitted) {
+    onToken(prefix, false);
+  }
 
-  if (env.GROQ_API_KEY && env.GROQ_API_KEY.trim().length > 0) {
+  if (groqKey) {
     const ok = await tryGroqStream(
-      env.GROQ_API_KEY.trim(),
+      groqKey,
       plan,
       signal,
       groqTtftMs,
       totalTimeoutMs,
-      emitPrefixOnce,
       onToken,
       onRevealTags
     );
     if (ok || signal.aborted) return "groq";
   }
 
-  if (env.GEMINI_API_KEY && env.GEMINI_API_KEY.trim().length > 0) {
+  if (geminiKey) {
     const ok = await tryGeminiStream(
-      env.GEMINI_API_KEY.trim(),
+      geminiKey,
       plan,
       signal,
       geminiTtftMs,
       totalTimeoutMs,
-      emitPrefixOnce,
+      hedgeDelayMs,
       onToken,
       onRevealTags
     );

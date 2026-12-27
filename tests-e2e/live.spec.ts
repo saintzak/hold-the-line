@@ -139,4 +139,39 @@ test.describe("live simulator keyboard and dispatch flow", () => {
       page.locator('[data-unit="E-14"][data-state="held"]')
     ).toBeVisible({ timeout: 5000 });
   });
+
+  for (const width of [1366, 390]) {
+    test(`browser call shows its notice beside the start button at ${width}px`, async ({
+      page
+    }) => {
+      await page.route("**/api/config/status", async (route) => {
+        const response = await route.fetch();
+        const config = await response.json();
+        await route.fulfill({
+          response,
+          json: { ...config, webrtcConfigured: true }
+        });
+      });
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(baseUrl, { waitUntil: "networkidle" });
+      await page.getByRole("tab", { name: "Browser call" }).click();
+
+      const start = page.getByRole("button", { name: "Start browser call" });
+      await expect(start).toBeVisible();
+      await expect(start).toHaveAccessibleDescription(
+        /AI caller, not 911.*turned into text.*means you agree/
+      );
+      const notice = page.locator("#webrtc-call-notice");
+      await expect(notice).toBeVisible();
+      const noticeBox = await notice.boundingBox();
+      const startBox = await start.boundingBox();
+      expect(noticeBox!.y + noticeBox!.height).toBeLessThanOrEqual(startBox!.y);
+      expect(startBox!.y - (noticeBox!.y + noticeBox!.height)).toBeLessThan(32);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= window.innerWidth
+        )
+      ).toBe(true);
+    });
+  }
 });

@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import {
+  CALLER_WINDOW_MS,
   LEASE_TTL_MS,
   LINK_CODE_TTL_MS,
   MAX_CONCURRENT_LIVE_CALLS,
@@ -72,6 +73,16 @@ class SqlBudgetStore implements BudgetStore {
       "DELETE FROM rate_limits WHERE ? - window_start_ms > ?",
       nowMs,
       24 * 60 * 60 * 1000
+    );
+    this.sql.exec(
+      "DELETE FROM caller_quotas WHERE ? - window_start_ms >= ?",
+      nowMs,
+      CALLER_WINDOW_MS
+    );
+    this.sql.exec(
+      "DELETE FROM dest_quotas WHERE ? - window_start_ms >= ?",
+      nowMs,
+      CALLER_WINDOW_MS
     );
   }
 
@@ -313,6 +324,10 @@ export class BudgetGuardDO extends DurableObject<AppEnv> {
         );
       `);
     });
+  }
+
+  async purgeExpiredRecords(): Promise<void> {
+    this.store.pruneExpired(Date.now());
   }
 
   async registerBoardLink(

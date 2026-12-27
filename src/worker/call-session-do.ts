@@ -27,6 +27,7 @@ import {
   buildNarratorCoachingTip,
   completeSession,
   createInitialState,
+  discardUnheardCallerTurn,
   finalizeCallerTurn,
   sanitizeDispatcherPrompt,
   startSession,
@@ -39,6 +40,12 @@ const RETENTION_PURGE_MS = 24 * 60 * 60 * 1000;
 export class CallSessionDO extends DurableObject<AppEnv> {
   private activeGenerationAbort: AbortController | null = null;
   private stateCache: SessionSnapshot | null = null;
+  private pendingReply: {
+    turnId: string;
+    requiredPhrases: string[];
+    tokenSent: boolean;
+    unheard: boolean;
+  } | null = null;
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     super(ctx, env);
@@ -273,6 +280,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
 
     this.abortActiveGeneration();
+    this.pendingReply = null;
     this.setPendingTurnFullText(null);
     this.setActiveLeaseId(null);
     this.setOpeningPendingUntilMs(null);
@@ -518,6 +526,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           this.stateCache = { ...snap, turnLatenciesMs: nextLatencies };
         }
         accumulated += token;
+        if (this.pendingReply?.turnId === plan.turnId && token.length > 0) {
+          this.pendingReply.tokenSent = true;
+        }
         this.sendRelay({
           type: "text",
           token,
@@ -569,6 +580,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
     if (msg.type === "setup") {
       this.abortActiveGeneration();
+      this.pendingReply = null;
       const paramBoard = msg.customParameters?.boardId;
       const paramScenario = msg.customParameters?.scenarioId;
       const paramLease = msg.customParameters?.leaseId;
@@ -637,6 +649,21 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const current = this.loadState();
       const durationMs =
         msg.durationUntilInterruptMs ?? msg.durationUntilInterrupt ?? 0;
+      const heardNothing =
+        durationMs <= 0 && (msg.utteranceUntilInterrupt ?? "").trim() === "";
+      if (heardNothing && this.pendingReply) {
+        this.pendingReply.unheard = true;
+        this.setPendingTurnFullText(null);
+        const cleared = discardUnheardCallerTurn(
+          current,
+          this.pendingReply.turnId,
+          Date.now()
+        );
+        this.saveState(cleared);
+        this.broadcastSnapshot(cleared);
+        return;
+      }
+      this.pendingReply = null;
       const plannedFull = this.getPendingTurnFullText() ?? undefined;
       this.setPendingTurnFullText(null);
       const updated = applyInterrupt(
@@ -732,15 +759,30 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         return;
       }
 
+      const prior = this.pendingReply;
+      const continuesTurn =
+        prior !== null && (prior.unheard || !prior.tokenSent);
       const { state, plan } = applyDispatcherPrompt(
         current,
         cleanedPrompt,
-        promptReceivedAtMs
+        promptReceivedAtMs,
+        continuesTurn ? { requiredPhrases: prior.requiredPhrases } : undefined
       );
+      this.pendingReply = plan
+        ? {
+            turnId: plan.turnId,
+            requiredPhrases: plan.requiredPhrases,
+            tokenSent: false,
+            unheard: false
+          }
+        : null;
       this.saveState(state);
       this.broadcastSnapshot(state);
 
       if (plan) {
+        const dispatcherTurn =
+          state.transcript.findLast((t) => t.speaker === "dispatcher")?.text ??
+          cleanedPrompt;
         const abort = new AbortController();
         this.activeGenerationAbort = abort;
         this.ctx.waitUntil(
@@ -749,7 +791,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
             state.mode,
             abort,
             promptReceivedAtMs,
-            cleanedPrompt
+            dispatcherTurn
           )
         );
       }
@@ -988,6 +1030,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
     if (outcome.unpromptedSpeech) {
       this.abortActiveGeneration();
+      this.pendingReply = null;
       const spoken = normalizeForSpeech(outcome.unpromptedSpeech.text);
       this.setPendingTurnFullText(spoken);
       this.sendRelay({

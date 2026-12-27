@@ -14,11 +14,12 @@ import {
   getDailyLiveSecondsLimit,
   getMinBalanceUsd
 } from "../src/worker/budget-logic";
-import {
+import worker, {
   buildConnectActionTwiml,
   buildConversationRelayTwiml,
   buildInboundMenuTwiml
 } from "../src/worker/index";
+import { FULL_CALL_NOTICE, RETRY_CALL_NOTICE } from "../src/worker/call-notices";
 import { NARRATOR_SAY_VOICE, voiceForScenario } from "../src/worker/scenarios";
 
 describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-window budget", () => {
@@ -41,7 +42,8 @@ describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-wind
       scenarioId: "lost-child-redwood",
       mode: "pstn",
       leaseId: "CA_TEST",
-      hints: "Redwood Park"
+      hints: "Redwood Park",
+      notice: "menu"
     });
 
     expect(xml).not.toContain("welcomeGreeting");
@@ -67,6 +69,69 @@ describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-wind
     expect(xml).toContain("<Hangup/>");
     expect(xml).not.toContain("<Redirect");
     expect(xml).not.toContain("<ConversationRelay");
+  });
+
+  const buildWithNotice = (notice: "full" | "retry" | "menu") =>
+    buildConversationRelayTwiml({
+      httpOrigin: "https://hold-the-line.example",
+      wsOrigin: "wss://hold-the-line.example",
+      boardId: "board-1234567890abcdef",
+      scenarioId: "grease-fire-oak",
+      mode: "webrtc",
+      leaseId: "CA_TEST",
+      hints: "Oak Street",
+      notice
+    });
+
+  it("announces simulation, AI caller, transcription, and consent before any conversation", () => {
+    for (const phrase of [
+      "This is not 911",
+      "training simulation",
+      "AI caller",
+      "speech is turned into text",
+      "By staying on the line, you agree"
+    ]) {
+      expect(FULL_CALL_NOTICE).toContain(phrase);
+    }
+    expect(RETRY_CALL_NOTICE).toMatch(/AI simulation, not 911.*turned into text/);
+
+    const menu = buildInboundMenuTwiml("https://hold-the-line.example");
+    expect(menu).toContain(FULL_CALL_NOTICE);
+    expect(menu.indexOf(FULL_CALL_NOTICE)).toBeLessThan(menu.indexOf("<Gather"));
+
+    const full = buildWithNotice("full");
+    expect(full).toContain(FULL_CALL_NOTICE);
+    expect(full.indexOf(FULL_CALL_NOTICE)).toBeLessThan(
+      full.indexOf("<ConversationRelay")
+    );
+    const retry = buildWithNotice("retry");
+    expect(retry).toContain(RETRY_CALL_NOTICE);
+    expect(retry.indexOf(RETRY_CALL_NOTICE)).toBeLessThan(
+      retry.indexOf("<ConversationRelay")
+    );
+    expect(buildWithNotice("menu")).not.toContain("turned into text");
+  });
+
+  it("lets Twilio decide when the dispatcher finished a turn", () => {
+    const xml = buildWithNotice("menu");
+    expect(xml).toContain('turnDetection="true"');
+    const minSilenceMs = Number(/turnMinSilence="(\d+)"/.exec(xml)?.[1]);
+    expect(minSilenceMs).toBeGreaterThanOrEqual(100);
+    // Twilio's default speechTimeout is 2000 ms and must exceed this by 300 ms.
+    expect(minSilenceMs).toBeLessThanOrEqual(1700);
+  });
+
+  it("clears expired caller records on the daily cron run", async () => {
+    const guard = {
+      purgeExpiredRecords: vi.fn(async () => {}),
+      checkBalanceFloor: vi.fn(async () => ({ ok: true, balanceUsd: null }))
+    };
+    await worker.scheduled(
+      {} as ScheduledController,
+      { BUDGET_GUARD_DO: { getByName: () => guard } } as never
+    );
+    expect(guard.purgeExpiredRecords).toHaveBeenCalledOnce();
+    expect(guard.checkBalanceFloor).toHaveBeenCalledOnce();
   });
 
   it("reads HandoffData debrief in narrator voice and offers 1 retry / 2 next loop", () => {

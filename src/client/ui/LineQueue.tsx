@@ -409,8 +409,17 @@ export function LineQueue({
                   Judge code is in the Devpost testing instructions. No code? Use
                   the Simulator.
                 </p>
+                <p
+                  id="webrtc-call-notice"
+                  className="text-xs leading-relaxed text-ink-2"
+                >
+                  Training simulation with an AI caller, not 911. Your speech is
+                  turned into text and sent to an AI model. Starting the call
+                  means you agree.
+                </p>
                 <button
                   type="button"
+                  aria-describedby="webrtc-call-notice"
                   disabled={webrtcBusy || !accessCode.trim()}
                   onClick={() => onStartWebRtc(accessCode)}
                   className="flex h-12 w-full items-center justify-center rounded-[4px] bg-ink-1 px-4 text-sm font-semibold text-plane-0 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"

@@ -474,6 +474,26 @@ export function applyInterrupt(
   return state;
 }
 
+/** Removes a caller reply the dispatcher never heard, so it neither counts as a barge-in nor stays in the log. */
+export function discardUnheardCallerTurn(
+  prevState: SessionSnapshot,
+  turnId: string,
+  nowMs: number
+): SessionSnapshot {
+  const idx = prevState.transcript.findIndex((t) => t.id === turnId);
+  if (prevState.status !== "ACTIVE" || idx < 0) {
+    return prevState;
+  }
+  const state = cloneState(prevState);
+  state.transcript.splice(idx, 1);
+  if (state.activeCallerTurnId === turnId) {
+    state.activeCallerTurnId = null;
+  }
+  state.speakingUntilMs = nowMs;
+  state.lastActivityAtMs = nowMs;
+  return state;
+}
+
 const ATTENTION_YIELD_REGEX =
   /\b(hold on|wait|stop|listen|calm down|breathe|slow down|hey|okay|ok|alright|i hear you|i am here|i'm here|go ahead|one second|hang on|talk to me)\b/i;
 
@@ -537,9 +557,9 @@ function buildLlmPrompts(
 
   const requiredInstruction =
     requiredPhrases.length > 0
-      ? `You have just said: "${requiredPhrases.join(
+      ? `Your reply has already started with: "${requiredPhrases.join(
           " and "
-        )}". Continue naturally in character WITHOUT repeating those exact details.`
+        )}". Write only the words that come next, WITHOUT repeating those details in any form and without saying you already told them.`
       : "";
 
   const systemPrompt = [
@@ -658,10 +678,11 @@ export function applyAiFactUnlocks(
 export function applyDispatcherPrompt(
   prevState: SessionSnapshot,
   voicePrompt: string,
-  nowMs: number
+  nowMs: number,
+  continues?: { requiredPhrases: string[] }
 ): { state: SessionSnapshot; plan: CallerTurnPlan | null } {
-  const cleanedPrompt = sanitizeDispatcherPrompt(voicePrompt);
-  if (prevState.status !== "ACTIVE" || cleanedPrompt.length === 0) {
+  const fragment = sanitizeDispatcherPrompt(voicePrompt);
+  if (prevState.status !== "ACTIVE" || fragment.length === 0) {
     return { state: prevState, plan: null };
   }
 
@@ -689,17 +710,27 @@ export function applyDispatcherPrompt(
     state.activeCallerTurnId = null;
   }
 
-  state.transcript.push({
-    id: `disp-${state.transcript.length + 1}`,
-    speaker: "dispatcher",
-    text: cleanedPrompt,
-    timestampMs: elapsed,
-    interrupted: false
-  });
+  const openDispatcherTurn = continues
+    ? state.transcript.findLast((t) => t.speaker === "dispatcher")
+    : undefined;
+  const cleanedPrompt = openDispatcherTurn
+    ? sanitizeDispatcherPrompt(`${openDispatcherTurn.text} ${fragment}`)
+    : fragment;
+  if (openDispatcherTurn) {
+    openDispatcherTurn.text = cleanedPrompt;
+  } else {
+    state.transcript.push({
+      id: `disp-${state.transcript.length + 1}`,
+      speaker: "dispatcher",
+      text: cleanedPrompt,
+      timestampMs: elapsed,
+      interrupted: false
+    });
+  }
 
   const analysis = extractDispatcherIntent(cleanedPrompt, scenario);
   const hasEnRoute = state.units.some((u) => u.status !== "STATION");
-  const requiredPhrases: string[] = [];
+  const requiredPhrases: string[] = [...(continues?.requiredPhrases ?? [])];
   let unlockedNewCount = 0;
 
   const locationJustUnlocked =
@@ -752,7 +783,10 @@ export function applyDispatcherPrompt(
     unlockedNewCount += 1;
   }
 
-  if (analysis.dismissive || analysis.unsafeDirective) {
+  // A merged turn re-reads its first half, which already moved the panic level.
+  if (openDispatcherTurn && unlockedNewCount === 0) {
+    state.panicLevel = prevState.panicLevel;
+  } else if (analysis.dismissive || analysis.unsafeDirective) {
     state.panicLevel = clamp(state.panicLevel + 12, 12, 98);
   } else if (analysis.intents.includes("SAFETY_DIRECTIVE")) {
     state.panicLevel = clamp(state.panicLevel - 18, 12, 98);

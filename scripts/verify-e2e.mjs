@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn, spawnSync } from "node:child_process";
@@ -91,6 +92,37 @@ function killProcessTree(child) {
     });
   } else {
     child.kill("SIGKILL");
+  }
+}
+
+// The caller must hear what the line is, that speech is transcribed, and that
+// staying means consent before `nextVerb` opens.
+function assertFullNotice(xml, nextVerb, label) {
+  const spoken = xml.slice(0, xml.indexOf(nextVerb));
+  for (const phrase of [
+    /This is not 911/,
+    /training simulation with an AI caller/,
+    /speech is turned into text/,
+    /By staying on the line, you agree/
+  ]) {
+    assert.match(spoken, phrase, `${label} is missing its notice`);
+  }
+}
+
+// wrangler's child processes hold the directory briefly after being killed.
+async function removeTempDir(dir, timeoutMs = 15000) {
+  const start = Date.now();
+  for (;;) {
+    try {
+      await rm(dir, { recursive: true, force: true });
+      return;
+    } catch (err) {
+      if (Date.now() - start > timeoutMs) {
+        console.warn(`Could not remove ${dir}: ${err.code}`);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 250));
+    }
   }
 }
 
@@ -205,6 +237,7 @@ async function main() {
     assert.match(gatherXml, /This is not 911/);
     assert.match(gatherXml, /\/api\/twilio\/menu/);
     assert.match(gatherXml, /<Hangup\/>/);
+    assertFullNotice(gatherXml, "<Gather", "inbound menu");
 
     // 5b. /api/twilio/menu Digits 1/2/3 return 3 distinct ElevenLabs voices, ring.mp3, and no welcomeGreeting
     const menuVoices = new Set();
@@ -225,6 +258,7 @@ async function main() {
       assert.doesNotMatch(menuXml, /welcomeGreeting/);
       assert.match(menuXml, /interruptSensitivity="low"/);
       assert.match(menuXml, /echoPromptFiltering="true"/);
+      assert.match(menuXml, /turnDetection="true"/);
       assert.match(menuXml, /\/audio\/ring\.mp3/);
       assert.match(menuXml, /<Parameter name="origin"/);
       const voiceMatch = /voice="([^"]+)"/.exec(menuXml);
@@ -287,6 +321,10 @@ async function main() {
     assert.equal(postCallRes.status, 200);
     const postCallXml = await postCallRes.text();
     assert.match(postCallXml, /bridge-collision-harbor/);
+    assert.match(
+      postCallXml.slice(0, postCallXml.indexOf("<ConversationRelay")),
+      /AI simulation, not 911\. Your speech is still turned into text/
+    );
     assert.match(postCallXml, /ZF6FPAbjXT4488VcRRnw-flash_v2_5-1\.15_0\.45_0\.80/);
 
     // 5e. /api/twilio/status returns 204
@@ -300,6 +338,36 @@ async function main() {
       }).toString()
     });
     assert.equal(statusRes.status, 204);
+
+    // 5f. A browser call skips the menu, so its own TwiML must speak the full notice first
+    const webrtcSessionRes = await fetch(`${baseUrl}/api/session`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ scenarioId: "grease-fire-oak", mode: "sim" })
+    });
+    const { snapshot: webrtcBoard } = await webrtcSessionRes.json();
+    const browserCallRes = await fetch(`${baseUrl}/api/twilio/voice`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        From: "client:e2e-judge",
+        CallSid: "CA_E2E_WEBRTC_01",
+        boardId: webrtcBoard.boardId
+      }).toString()
+    });
+    assert.equal(browserCallRes.status, 200);
+    const browserCallXml = await browserCallRes.text();
+    assert.match(browserCallXml, /mode=webrtc/);
+    assertFullNotice(browserCallXml, "<ConversationRelay", "browser call");
+    await fetch(`${baseUrl}/api/twilio/status`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        CallSid: "CA_E2E_WEBRTC_01",
+        CallStatus: "completed",
+        CallDuration: "1"
+      }).toString()
+    });
 
     // 6. Create board session 1 and run full simulator relay lifecycle + single-relay replacement + reset end
     const sessionRes = await fetch(`${baseUrl}/api/session`, {
@@ -601,7 +669,7 @@ async function main() {
     process.exitCode = 1;
   } finally {
     killProcessTree(wrangler);
-    rmSync(persistDir, { recursive: true, force: true });
+    await removeTempDir(persistDir);
   }
 
   if (process.exitCode) return;
@@ -690,7 +758,7 @@ async function main() {
     process.exitCode = 1;
   } finally {
     killProcessTree(authWrangler);
-    rmSync(authPersistDir, { recursive: true, force: true });
+    await removeTempDir(authPersistDir);
   }
 }
 

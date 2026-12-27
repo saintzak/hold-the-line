@@ -207,4 +207,99 @@ describe("llm-gateway cooldown and stream timeout hardening", () => {
     expect(provider).toBe("scripted-fallback");
     expect(tokens.join("")).toContain("418 Oak Street, Apartment 4B");
   });
+
+  function geminiReplyAfter(
+    delayMs: number,
+    text: string,
+    signal?: AbortSignal | null
+  ): Promise<Response> {
+    return new Promise((resolve, reject) => {
+      const frame = JSON.stringify({
+        candidates: [{ content: { parts: [{ text }] } }]
+      });
+      const timer = setTimeout(
+        () => resolve(new Response(`data: ${frame}\n\n`, { status: 200 })),
+        delayMs
+      );
+      signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(new DOMException("Aborted", "AbortError"));
+      });
+    });
+  }
+
+  async function askGemini(hedgeDelayMs: number) {
+    const tokens: string[] = [];
+    const provider = await streamCallerReply({
+      plan: { ...makeSamplePlan(), requiredPhrases: [] },
+      env: { GEMINI_API_KEY: "test-gemini" },
+      signal: new AbortController().signal,
+      ttftTimeoutMs: 1_500,
+      hedgeDelayMs,
+      onToken: (tok) => tokens.push(tok)
+    });
+    return { provider, text: tokens.join("").trim() };
+  }
+
+  it("races a second Gemini request when the first is slow and speaks only the winner", async () => {
+    let fetchCalls = 0;
+    const aborted: number[] = [];
+    globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+      const call = ++fetchCalls;
+      init?.signal?.addEventListener("abort", () => aborted.push(call));
+      return call === 1
+        ? geminiReplyAfter(1_200, "Slow answer.", init?.signal)
+        : geminiReplyAfter(5, "Fast answer.", init?.signal);
+    }) as typeof fetch;
+
+    expect(await askGemini(30)).toEqual({ provider: "gemini", text: "Fast answer." });
+    expect(fetchCalls).toBe(2);
+    expect(aborted).toContain(1);
+  });
+
+  it("sends a single Gemini request when the first answers quickly", async () => {
+    let fetchCalls = 0;
+    globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+      fetchCalls += 1;
+      return geminiReplyAfter(5, "Quick.", init?.signal);
+    }) as typeof fetch;
+
+    expect(await askGemini(400)).toEqual({ provider: "gemini", text: "Quick." });
+    expect(fetchCalls).toBe(1);
+  });
+
+  it("keeps the first answer when the second request is rate limited, then stops hedging", async () => {
+    let fetchCalls = 0;
+    globalThis.fetch = ((_input: unknown, init?: RequestInit) => {
+      fetchCalls += 1;
+      return fetchCalls === 2
+        ? Promise.resolve(new Response("Rate limited", { status: 429 }))
+        : geminiReplyAfter(150, "Primary.", init?.signal);
+    }) as typeof fetch;
+
+    expect(await askGemini(30)).toEqual({ provider: "gemini", text: "Primary." });
+    expect(fetchCalls).toBe(2);
+    expect(await askGemini(30)).toEqual({ provider: "gemini", text: "Primary." });
+    expect(fetchCalls).toBe(3);
+  });
+
+  it("speaks the requested fact without waiting for the model", async () => {
+    const tokens: string[] = [];
+    let spokenBeforeModelAnswered = "";
+    globalThis.fetch = (async (_input: unknown, init?: RequestInit) => {
+      const response = await geminiReplyAfter(20, "Please hurry!", init?.signal);
+      spokenBeforeModelAnswered = tokens.join("");
+      return response;
+    }) as typeof fetch;
+
+    await streamCallerReply({
+      plan: makeSamplePlan(),
+      env: { GEMINI_API_KEY: "test-gemini" },
+      signal: new AbortController().signal,
+      onToken: (tok) => tokens.push(tok)
+    });
+    expect(spokenBeforeModelAnswered).toContain("418 Oak Street, Apartment 4B");
+    expect(tokens.join("")).toContain("Please hurry!");
+    expect(tokens.join("").match(/418 Oak Street/g)).toHaveLength(1);
+  });
 });

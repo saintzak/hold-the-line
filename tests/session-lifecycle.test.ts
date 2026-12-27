@@ -1,0 +1,173 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("cloudflare:workers", () => ({
+  DurableObject: class {
+    constructor(
+      readonly ctx: unknown,
+      readonly env: unknown
+    ) {}
+  }
+}));
+
+import type { SessionSnapshot } from "../src/shared/protocol";
+import { BudgetGuardDO } from "../src/worker/budget-guard-do";
+import { CallSessionDO } from "../src/worker/call-session-do";
+import { resetProviderCooldowns } from "../src/worker/llm-gateway";
+import { FakeSocket, createFakeContext } from "./helpers/fake-durable-object";
+
+const HOUR_MS = 60 * 60 * 1000;
+const BOARD_ID = "board-1234567890abcdef";
+
+async function startAnsweredCall(env: Record<string, string> = {}) {
+  const relay = new FakeSocket(["relay", "mode:webrtc"]);
+  const fake = createFakeContext([relay]);
+  const session = new CallSessionDO(fake.ctx as never, env as never);
+  const deliver = (message: object) =>
+    session.webSocketMessage(relay as never, JSON.stringify(message));
+  const say = (voicePrompt: string) =>
+    deliver({ type: "prompt", voicePrompt, last: true });
+  const interrupt = (utteranceUntilInterrupt: string, durationUntilInterruptMs: number) =>
+    deliver({ type: "interrupt", utteranceUntilInterrupt, durationUntilInterruptMs });
+
+  await session.initSession(BOARD_ID, "123456", "grease-fire-oak", "webrtc");
+  await deliver({ type: "setup", customParameters: { boardId: BOARD_ID } });
+  await say("911, what is your emergency?");
+  await fake.settle();
+  await interrupt("Oh god please help me", 2400);
+
+  return {
+    fake,
+    relay,
+    session,
+    say,
+    interrupt,
+    snapshot: () => session.getSnapshot(BOARD_ID)
+  };
+}
+
+function linesBy(
+  speaker: "dispatcher" | "caller",
+  snapshot: SessionSnapshot
+): string[] {
+  return snapshot.transcript
+    .filter((entry) => entry.speaker === speaker)
+    .map((entry) => entry.text);
+}
+
+describe("live session turn-taking and data retention", () => {
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    resetProviderCooldowns();
+    vi.stubGlobal("WebSocketRequestResponsePair", class {});
+    globalThis.fetch = ((_input: unknown, init?: RequestInit) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new DOMException("Aborted", "AbortError"))
+        );
+      })) as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    resetProviderCooldowns();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("joins sentence fragments that arrive before the caller answers", async () => {
+    const call = await startAnsweredCall({ GEMINI_API_KEY: "test-gemini" });
+    const before = await call.snapshot();
+    const dispatcherBefore = linesBy("dispatcher", before).length;
+    const callerBefore = linesBy("caller", before).length;
+
+    await call.say("Turn the burner off.");
+    await call.say("Slide a metal lid over the pan.");
+    await call.say("And step back.");
+
+    const after = await call.snapshot();
+    expect(linesBy("dispatcher", after).slice(dispatcherBefore)).toEqual([
+      "Turn the burner off. Slide a metal lid over the pan. And step back."
+    ]);
+    expect(linesBy("caller", after).length).toBeLessThanOrEqual(callerBefore + 1);
+    await call.interrupt("", 0);
+    await call.fake.settle();
+  });
+
+  it("repeats a fact the dispatcher never got to hear", async () => {
+    const call = await startAnsweredCall();
+    await call.say("What is your exact address?");
+    await call.fake.settle();
+    const interruptsBefore = (await call.snapshot()).interruptCount;
+    await call.interrupt("", 0);
+    expect((await call.snapshot()).interruptCount).toBe(interruptsBefore);
+
+    call.relay.sent.length = 0;
+    await call.say("And the apartment number?");
+    await call.fake.settle();
+    const spoken = call.relay.sent
+      .map((raw) => (JSON.parse(raw) as { token?: string }).token ?? "")
+      .join("");
+    expect(spoken).toContain("418 Oak Street, Apartment 4B");
+    expect(linesBy("dispatcher", await call.snapshot()).at(-1)).toBe(
+      "What is your exact address? And the apartment number?"
+    );
+  });
+
+  it("keeps turns separate once the caller has been heard", async () => {
+    const call = await startAnsweredCall();
+    await call.say("What is your exact address?");
+    await call.fake.settle();
+    await call.interrupt("418 Oak Street", 900);
+    await call.say("Confirm your callback number.");
+    await call.fake.settle();
+    expect(linesBy("dispatcher", await call.snapshot()).slice(-2)).toEqual([
+      "What is your exact address?",
+      "Confirm your callback number."
+    ]);
+  });
+
+  it("deletes the transcript and session metadata 24 hours after the call ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2027, 0, 5, 12));
+    const call = await startAnsweredCall();
+    await call.say("What is your exact address?");
+    await call.fake.settle();
+    const endedAtMs = Date.now();
+    await call.session.webSocketClose(call.relay as never, 1000, "hangup");
+
+    expect((await call.snapshot()).status).toBe("COMPLETED");
+    expect(call.fake.count("session_state")).toBe(1);
+    expect(call.fake.alarmAtMs).toBe(endedAtMs + 24 * HOUR_MS);
+
+    vi.setSystemTime(endedAtMs + 24 * HOUR_MS);
+    await call.session.alarm();
+    expect(call.fake.count("session_state")).toBe(0);
+    expect(call.fake.count("session_meta")).toBe(0);
+    const response = await call.session.fetch(
+      new Request(`https://hold-the-line.example/api/session?boardId=${BOARD_ID}`)
+    );
+    expect(response.status).toBe(404);
+  });
+
+  it("deletes hashed caller quotas once their 24-hour window has passed", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.UTC(2027, 0, 5, 12));
+    const fake = createFakeContext();
+    const guard = new BudgetGuardDO(fake.ctx as never, {} as never);
+    const permit = await guard.checkAndAcquireLiveCall({
+      leaseId: "lease-1",
+      channel: "pstn",
+      callerHash: "hashed-caller"
+    });
+    expect(permit.allowed).toBe(true);
+
+    vi.setSystemTime(Date.now() + 23 * HOUR_MS);
+    await guard.purgeExpiredRecords();
+    expect(fake.count("caller_quotas")).toBe(1);
+
+    vi.setSystemTime(Date.now() + HOUR_MS);
+    await guard.purgeExpiredRecords();
+    expect(fake.count("caller_quotas")).toBe(0);
+  });
+});

@@ -19,6 +19,11 @@ import {
   mintTwilioVoiceAccessToken,
   validateTwilioSignature
 } from "./twilio-security";
+import {
+  FULL_CALL_NOTICE,
+  RETRY_CALL_NOTICE,
+  type CallNotice
+} from "./call-notices";
 
 export { BudgetGuardDO, CallSessionDO };
 
@@ -185,11 +190,13 @@ function buildConfigStatus(env: AppEnv): ConfigStatusResponse {
 
 export function buildInboundMenuTwiml(httpOrigin: string): string {
   const menuAction = `${httpOrigin}/api/twilio/menu`;
+  // The notice sits outside <Gather> so an early key press cannot skip it.
   return `<?xml version="1.0" encoding="UTF-8"?>
 <Response>
+  ${narratorSay(FULL_CALL_NOTICE)}
   <Gather numDigits="1" timeout="7" action="${escapeXml(menuAction)}" method="POST">
     ${narratorSay(
-      "Hold the Line, an AI dispatch training simulation. This is not 911. In a real emergency, hang up and dial 911. Press 1 for apartment kitchen fire, 2 for harbor bridge crash, 3 for missing child at redwood park, or 0 to link a web dispatch board."
+      "Press 1 for apartment kitchen fire, 2 for harbor bridge crash, 3 for missing child at redwood park, or 0 to link a web dispatch board."
     )}
   </Gather>
   <Gather numDigits="1" timeout="5" action="${escapeXml(menuAction)}" method="POST">
@@ -208,6 +215,7 @@ export function buildConversationRelayTwiml(params: {
   mode: SessionMode;
   leaseId: string;
   hints: string;
+  notice: CallNotice;
   sayBeforeConnect?: string;
 }): string {
   const relayUrl = `${params.wsOrigin}/ws/relay?mode=${encodeURIComponent(
@@ -217,9 +225,16 @@ export function buildConversationRelayTwiml(params: {
     params.httpOrigin
   }/api/twilio/connect-action?leaseId=${encodeURIComponent(params.leaseId)}`;
   const voice = voiceForScenario(params.scenarioId);
-  const preamble = params.sayBeforeConnect
-    ? `\n  ${narratorSay(params.sayBeforeConnect)}`
-    : "";
+  const noticeText =
+    params.notice === "full"
+      ? FULL_CALL_NOTICE
+      : params.notice === "retry"
+        ? RETRY_CALL_NOTICE
+        : "";
+  const spokenPreamble = [noticeText, params.sayBeforeConnect]
+    .filter(Boolean)
+    .join(" ");
+  const preamble = spokenPreamble ? `\n  ${narratorSay(spokenPreamble)}` : "";
   const ringUrl = `${params.httpOrigin}/audio/ring.mp3`;
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -228,7 +243,7 @@ export function buildConversationRelayTwiml(params: {
   <Connect action="${escapeXml(actionUrl)}">
     <ConversationRelay url="${escapeXml(
       relayUrl
-    )}" interruptible="speech" interruptSensitivity="low" echoPromptFiltering="true" dtmfDetection="true" ttsProvider="ElevenLabs" voice="${escapeXml(
+    )}" interruptible="speech" interruptSensitivity="low" echoPromptFiltering="true" dtmfDetection="true" turnDetection="true" turnMinSilence="500" ttsProvider="ElevenLabs" voice="${escapeXml(
       voice
     )}" elevenlabsTextNormalization="on" hints="${escapeXml(params.hints)}">
       <Parameter name="boardId" value="${escapeXml(params.boardId)}" />
@@ -309,6 +324,7 @@ export function buildConnectActionTwiml(params: {
 export default {
   async scheduled(_controller: ScheduledController, env: AppEnv): Promise<void> {
     const guard = getBudgetGuardStub(env);
+    await guard.purgeExpiredRecords();
     await guard.checkBalanceFloor();
   },
 
@@ -511,8 +527,9 @@ export default {
           mode: channel,
           leaseId,
           hints: scenario.sttHints,
+          notice: "full",
           sayBeforeConnect:
-            "Hold the Line training call. This is not 911. Press 1 for fire, 2 for medics, 3 for patrol."
+            "On the call, press 1 for fire, 2 for medics, 3 for patrol."
         })
       );
     }
@@ -612,7 +629,8 @@ export default {
           scenarioId: scenario.id,
           mode: "pstn",
           leaseId,
-          hints: scenario.sttHints
+          hints: scenario.sttHints,
+          notice: "menu"
         })
       );
     }
@@ -713,6 +731,7 @@ export default {
           mode: "pstn",
           leaseId,
           hints: scenario.sttHints,
+          notice: "menu",
           sayBeforeConnect
         })
       );
@@ -856,7 +875,8 @@ export default {
           scenarioId: scenario.id,
           mode: channel,
           leaseId,
-          hints: scenario.sttHints
+          hints: scenario.sttHints,
+          notice: "retry"
         })
       );
     }
