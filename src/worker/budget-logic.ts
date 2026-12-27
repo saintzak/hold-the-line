@@ -11,7 +11,7 @@ export const LEASE_TTL_MS = 6 * 60 * 1000;
 export const LINK_CODE_TTL_MS = 6 * 60 * 60 * 1000;
 export const MIN_SAFE_BALANCE_USD = 1.0;
 // Balance held back for judges; earlier calls stop once it is reached.
-export const JUDGING_RESERVE_USD = 6.0;
+export const JUDGING_RESERVE_USD = 18.0;
 
 export function getMinBalanceUsd(nowMs: number): number {
   return nowMs < JUDGING_START_UTC_MS

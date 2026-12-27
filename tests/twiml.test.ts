@@ -112,7 +112,7 @@ describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-wind
     const usdPerMinute = 0.0785;
     const reservedMinutes =
       (JUDGING_RESERVE_USD - MIN_SAFE_BALANCE_USD) / usdPerMinute;
-    expect(reservedMinutes).toBeGreaterThanOrEqual(60);
+    expect(reservedMinutes).toBeGreaterThanOrEqual(200);
 
     const inFlightExposureUsd = MAX_CONCURRENT_LIVE_CALLS * 3 * usdPerMinute;
     expect(MIN_SAFE_BALANCE_USD).toBeGreaterThanOrEqual(inFlightExposureUsd);
