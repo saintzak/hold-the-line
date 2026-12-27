@@ -40,9 +40,12 @@ const RETENTION_PURGE_MS = 24 * 60 * 60 * 1000;
 const OPENING_ANSWER_WINDOW_MS = 4_500;
 // An interruption this short means the reply never became audible.
 const UNHEARD_REPLY_MAX_MS = 300;
+// Talking over the first words of the opening line is a collision, not a barge-in.
+const OPENING_COLLISION_MAX_MS = 1_500;
 const GREETING_CONTINUES_MS = 1_500;
 // Speech end is an estimate that starts before the audio does.
-const CUE_QUIET_MARGIN_MS = 2_500;
+const CUE_QUIET_MARGIN_MS = 1_500;
+const SIREN_CUE = "siren-approach.mp3";
 
 export class CallSessionDO extends DurableObject<AppEnv> {
   private activeGenerationAbort: AbortController | null = null;
@@ -53,6 +56,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     tokenSent: boolean;
     unheard: boolean;
     openingStartedAtMs?: number;
+    unprompted?: boolean;
   } | null = null;
   private pendingCue: string | null = null;
 
@@ -252,8 +256,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
   /** Sends a sound effect only while the caller is quiet, because Twilio stops speech to play it. */
   private playCue(file: string): void {
     const snap = this.loadState();
-    const publicOrigin = this.getPublicOrigin();
-    if (snap.mode === "sim" || snap.status !== "ACTIVE" || !publicOrigin) {
+    if (snap.status !== "ACTIVE") {
       this.pendingCue = null;
       return;
     }
@@ -264,12 +267,18 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.pendingCue = file;
       return;
     }
+    this.sendCue(file, true);
+  }
+
+  private sendCue(file: string, preemptible: boolean): void {
     this.pendingCue = null;
+    const publicOrigin = this.getPublicOrigin();
+    if (this.loadState().mode === "sim" || !publicOrigin) return;
     this.sendRelay({
       type: "play",
       source: `${publicOrigin}/audio/${file}`,
       loop: 1,
-      preemptible: true
+      preemptible
     });
   }
 
@@ -748,14 +757,20 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const heardNothing =
         durationMs <= UNHEARD_REPLY_MAX_MS &&
         (msg.utteranceUntilInterrupt ?? "").trim() === "";
-      if (heardNothing && this.pendingReply) {
-        this.pendingReply.unheard = true;
+      const reply = this.pendingReply;
+      const openingCollision =
+        reply?.openingStartedAtMs !== undefined &&
+        durationMs <= OPENING_COLLISION_MAX_MS;
+      if (reply && (heardNothing || openingCollision)) {
+        reply.unheard = true;
         this.setPendingTurnFullText(null);
         const cleared = discardUnheardCallerTurn(
           current,
-          this.pendingReply.turnId,
+          reply.turnId,
           Date.now()
         );
+        // A line nobody asked for leaves no dispatcher turn to continue.
+        if (reply.unprompted) this.pendingReply = null;
         this.saveState(cleared);
         this.broadcastSnapshot(cleared);
         return;
@@ -1085,15 +1100,29 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.broadcastSnapshot(outcome.state);
     }
 
-    const cue =
-      outcome.playSfx === "siren" ? "siren-approach.mp3" : this.pendingCue;
-    if (cue) {
+    const cue = outcome.playSfx === "siren" ? SIREN_CUE : this.pendingCue;
+    if (outcome.completed) {
+      // Last chance for the siren: it leads into the closing line.
+      const callerQuiet =
+        current.activeCallerTurnId === null &&
+        Date.now() >= (current.speakingUntilMs ?? 0);
+      if (cue === SIREN_CUE && callerQuiet) {
+        this.sendCue(cue, false);
+      }
+      this.pendingCue = null;
+    } else if (cue) {
       this.playCue(cue);
     }
 
     if (outcome.unpromptedSpeech) {
       this.abortActiveGeneration();
-      this.pendingReply = null;
+      this.pendingReply = {
+        turnId: outcome.unpromptedSpeech.turnId,
+        requiredPhrases: [],
+        tokenSent: true,
+        unheard: false,
+        unprompted: true
+      };
       const spoken = normalizeForSpeech(outcome.unpromptedSpeech.text);
       this.setPendingTurnFullText(spoken);
       this.sendRelay({

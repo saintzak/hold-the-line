@@ -220,6 +220,100 @@ describe("live session turn-taking and data retention", () => {
     expect(snapshot.interruptCount).toBe(0);
   });
 
+  it("restarts the opening line when the second half of the greeting talks over its first words", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAtMs = Date.UTC(2027, 0, 5, 12);
+    vi.setSystemTime(startedAtMs);
+    const call = await connectPhone();
+    await call.say("9 1 1.");
+    vi.setSystemTime(startedAtMs + 900);
+    await call.deliver({
+      type: "interrupt",
+      utteranceUntilInterrupt: "Oh god",
+      durationUntilInterruptMs: 492
+    });
+    vi.setSystemTime(startedAtMs + 2_238);
+    await call.say("What is your emergency?");
+
+    const snapshot = await call.session.getSnapshot(BOARD_ID);
+    expect(linesBy("dispatcher", snapshot)).toEqual(["9 1 1. What is your emergency?"]);
+    expect(linesBy("caller", snapshot)).toHaveLength(1);
+    expect(linesBy("caller", snapshot)[0]).toContain("pitcher of water");
+    expect(snapshot.interruptCount).toBe(0);
+  });
+
+  it("still scores a barge-in once the opening line is under way", async () => {
+    const call = await connectPhone();
+    await call.say("911, what is your emergency?");
+    await call.deliver({
+      type: "interrupt",
+      utteranceUntilInterrupt: "Oh god please help me the whole stove",
+      durationUntilInterruptMs: 2_400
+    });
+    const snapshot = await call.session.getSnapshot(BOARD_ID);
+    expect(snapshot.interruptCount).toBe(1);
+    expect(linesBy("caller", snapshot)).toEqual(["Oh god please help me the whole stove"]);
+  });
+
+  it("does not count talking over an unheard check-in line as a barge-in", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAtMs = Date.UTC(2027, 0, 5, 12);
+    vi.setSystemTime(startedAtMs);
+    const call = await connectPhone();
+    await call.say("911, what is your emergency?");
+    await call.say("Turn the burner off and slide a metal lid over the pan.");
+    const before = await call.session.getSnapshot(BOARD_ID);
+    vi.setSystemTime(startedAtMs + 24_000);
+    await call.session.alarm();
+    const nudged = await call.session.getSnapshot(BOARD_ID);
+    expect(linesBy("caller", nudged)).toHaveLength(linesBy("caller", before).length + 1);
+
+    await call.deliver({
+      type: "interrupt",
+      utteranceUntilInterrupt: "",
+      durationUntilInterruptMs: 0
+    });
+    await call.say("Confirm your callback phone number.");
+    const snapshot = await call.session.getSnapshot(BOARD_ID);
+    expect(snapshot.interruptCount).toBe(0);
+    expect(linesBy("dispatcher", snapshot).at(-1)).toBe("Confirm your callback phone number.");
+    expect(linesBy("caller", snapshot)).not.toContain(linesBy("caller", nudged).at(-1));
+  });
+
+  it("plays a waiting siren ahead of the closing line", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAtMs = Date.UTC(2027, 0, 5, 12);
+    vi.setSystemTime(startedAtMs);
+    const call = await connectPhone();
+    await call.say("911, what is your emergency?");
+    await call.say("What is your exact address?");
+    await call.deliver({ type: "dtmf", digit: "1" });
+    let second = 1;
+    const tickUntil = async (done: () => Promise<boolean>) => {
+      while (!(await done()) && second < 90) {
+        vi.setSystemTime(startedAtMs + second * 1_000);
+        await call.session.alarm();
+        second += 1;
+      }
+    };
+    await tickUntil(async () => {
+      const unit = (await call.session.getSnapshot(BOARD_ID)).units.find((u) => u.id === "E-14");
+      return (unit?.etaSeconds ?? 99) <= 7;
+    });
+    await call.say("Confirm your callback phone number.");
+    await tickUntil(
+      async () => (await call.session.getSnapshot(BOARD_ID)).status === "COMPLETED"
+    );
+
+    const sent = call.relay.sent.map(
+      (raw) => JSON.parse(raw) as { type: string; source?: string; token?: string }
+    );
+    const siren = sent.findIndex((message) => message.source?.endsWith("siren-approach.mp3"));
+    const closing = sent.findIndex((message) => message.token?.includes("fire truck"));
+    expect(siren).toBeGreaterThan(-1);
+    expect(closing).toBeGreaterThan(siren);
+  });
+
   it("answers a real question that follows the greeting instead of replaying the opening", async () => {
     const call = await connectPhone();
     await call.say("911.");
