@@ -555,19 +555,16 @@ function buildLlmPrompts(
     })
     .join("\n");
 
-  const requiredInstruction =
-    requiredPhrases.length > 0
-      ? `Your reply has already started with: "${requiredPhrases.join(
-          " and "
-        )}". Write only the words that come next, WITHOUT repeating those details in any form and without saying you already told them.`
-      : "";
+  const alreadySpoken = requiredPhrases.join(" and ");
+  const replyInstruction = alreadySpoken
+    ? `You have already answered out loud: "${alreadySpoken}". Add one short new sentence about what you see, feel, or need right now, WITHOUT repeating any part of that answer and without saying you already told them. If the dispatcher also asked something else, answer that instead.`
+    : "Listen directly to <dispatcher_speech> and answer what they just said. Stay on their exact topic and never jump abruptly to a different subject.";
 
   const systemPrompt = [
     scenario.personaPrompt,
     `Current panic level: ${state.panicLevel}/100.`,
     `Known scenario state:\n- ${knownFacts}`,
-    requiredInstruction,
-    "Listen directly to <dispatcher_speech> and answer what they just said. Stay on their exact topic and never jump abruptly to a different subject.",
+    replyInstruction,
     "If your previous line ended with [INTERRUPTED], react naturally to being cut off and respond to their latest words instead of restarting your old sentence.",
     yieldFloor
       ? "The dispatcher spoke briefly to get your attention or acknowledge you without asking a specific question yet. Reply in 5 to 10 words to show you are listening and yield the floor back to them. Do not start a new monologue."
@@ -580,7 +577,11 @@ function buildLlmPrompts(
     .join("\n\n");
 
   const fencedDispatcher = dispatcherText.replace(/[<>]/g, "");
-  const userPrompt = `<recent_transcript>\n${recentTurns}\n</recent_transcript>\n\n<dispatcher_speech>\n${fencedDispatcher}\n</dispatcher_speech>\nRespond immediately in character.`;
+  const userPrompt = `<recent_transcript>\n${recentTurns}\n</recent_transcript>\n\n<dispatcher_speech>\n${fencedDispatcher}\n</dispatcher_speech>\n${
+    alreadySpoken
+      ? `<already_spoken>\n${alreadySpoken}\n</already_spoken>\nContinue in character from right after <already_spoken>.`
+      : "Respond immediately in character."
+  }`;
 
   return { systemPrompt, userPrompt };
 }
