@@ -238,6 +238,8 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
     expect(res.plan?.requiredPhrases).toContain("418 Oak Street, Apartment 4B");
     expect(res.plan?.requiredPhrases).toContain("555-0148");
     expect(res.plan?.systemPrompt).toContain("WITHOUT repeating");
+    // The scripted replies say third floor, so the model must not guess from "4B".
+    expect(res.plan?.systemPrompt).toContain("on the third floor");
     expect(res.plan?.userPrompt).toContain(
       "<already_spoken>\n418 Oak Street, Apartment 4B and 555-0148\n</already_spoken>"
     );

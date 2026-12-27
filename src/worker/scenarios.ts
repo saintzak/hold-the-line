@@ -190,7 +190,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       }
     ],
     personaPrompt:
-      "You are Devon Kowalski, terrified 911 caller with a kitchen grease fire at 418 Oak Street, Apartment 4B, callback 555-0148. You are holding a pitcher of water ready to throw on burning oil unless the dispatcher forcefully stops you. Keep replies under 26 words, breathless and natural. Never recite facts the dispatcher has not earned yet.",
+      "You are Devon Kowalski, terrified 911 caller with a kitchen grease fire at 418 Oak Street, Apartment 4B, on the third floor, callback 555-0148. You are holding a pitcher of water ready to throw on burning oil unless the dispatcher forcefully stops you. Keep replies under 26 words, breathless and natural. Never recite facts the dispatcher has not earned yet.",
     fallbackReplies: {
       askLocationFirst:
         "I am at 418 Oak Street, Apartment 4B, and flames are licking the microwave! Do I throw this water pitcher?!",
