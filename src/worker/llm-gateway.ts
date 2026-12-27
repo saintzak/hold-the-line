@@ -45,13 +45,15 @@ export interface RevealTagParser {
   finish: () => void;
 }
 
+/** Removes [[L,C,H,S]] tags wherever the model puts them, so none reach TTS. */
 export function createRevealTagParser(
   onTags: (keys: FactKey[]) => void,
   onSpoken: (chunk: string) => void
 ): RevealTagParser {
-  let state: "init" | "buffering" | "passthrough" = "init";
   let buffer = "";
   let tagsEmitted = false;
+  let endsWithSpace = true;
+  let trimNext = false;
 
   const parseAndEmit = (tagBody: string) => {
     if (tagsEmitted) return;
@@ -68,85 +70,115 @@ export function createRevealTagParser(
     }
   };
 
+  const speak = (text: string) => {
+    const out = trimNext && endsWithSpace ? text.trimStart() : text;
+    if (!out) return;
+    trimNext = false;
+    endsWithSpace = /\s$/.test(out);
+    onSpoken(out);
+  };
+
   return {
     push(chunk: string) {
-      if (!chunk) return;
-      if (state === "passthrough") {
-        onSpoken(chunk);
-        return;
-      }
-
       buffer += chunk;
-
-      if (state === "init") {
-        const trimmedStart = buffer.trimStart();
-        if (trimmedStart.length === 0) {
-          return;
+      while (buffer.length > 0) {
+        const open = buffer.indexOf("[");
+        if (open !== 0) {
+          const end = open < 0 ? buffer.length : open;
+          speak(buffer.slice(0, end));
+          buffer = buffer.slice(end);
+          continue;
         }
-        if (trimmedStart[0] !== "[") {
-          state = "passthrough";
-          const out = buffer;
-          buffer = "";
-          onSpoken(out);
-          return;
+        if (buffer.length === 1) return;
+        if (buffer[1] !== "[") {
+          speak("[");
+          buffer = buffer.slice(1);
+          continue;
         }
-        buffer = trimmedStart;
-        state = "buffering";
-      }
-
-      if (state === "buffering") {
-        if (buffer.length >= 2 && buffer[1] !== "[") {
-          state = "passthrough";
-          const out = buffer;
-          buffer = "";
-          onSpoken(out);
-          return;
+        const close = buffer.indexOf("]]");
+        if (close >= 0) {
+          parseAndEmit(buffer.slice(2, close));
+          buffer = buffer.slice(close + 2);
+          trimNext = true;
+          continue;
         }
-        const closeIdx = buffer.indexOf("]]");
-        if (closeIdx >= 0) {
-          const inner = buffer.slice(2, closeIdx);
-          const rest = buffer.slice(closeIdx + 2).replace(/^\s+/, "");
-          buffer = "";
-          state = "passthrough";
-          parseAndEmit(inner);
-          if (rest.length > 0) {
-            onSpoken(rest);
-          }
-          return;
-        }
-        if (buffer.length > 20) {
-          state = "passthrough";
-          const out = buffer;
-          buffer = "";
-          onSpoken(out);
-        }
+        if (buffer.length <= 20) return;
+        buffer = buffer.slice(2);
       }
     },
     finish() {
-      if (state === "buffering" && buffer.length > 0) {
-        const closeIdx = buffer.indexOf("]]");
-        if (closeIdx >= 0) {
-          const inner = buffer.slice(2, closeIdx);
-          const rest = buffer.slice(closeIdx + 2).replace(/^\s+/, "");
-          buffer = "";
-          state = "passthrough";
-          parseAndEmit(inner);
-          if (rest.length > 0) {
-            onSpoken(rest);
-          }
-          return;
-        }
-        // Drop incomplete bracket prefix rather than voicing raw syntax
-        buffer = "";
-        state = "passthrough";
-        return;
+      // What is left can only be an unfinished tag, which must not be voiced.
+      buffer = "";
+    }
+  };
+}
+
+const SPOKEN_DIGITS: Record<string, string> = {
+  zero: "0",
+  oh: "0",
+  one: "1",
+  two: "2",
+  three: "3",
+  four: "4",
+  five: "5",
+  six: "6",
+  seven: "7",
+  eight: "8",
+  nine: "9"
+};
+const ECHO_BUFFER_LIMIT = 200;
+
+function toComparable(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(
+      /\b(zero|oh|one|two|three|four|five|six|seven|eight|nine)\b/g,
+      (word) => SPOKEN_DIGITS[word] ?? word
+    )
+    .replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Drops opening sentences that repeat facts the caller has just said aloud.
+ * Only the start is held back, while the spoken facts are still playing.
+ */
+export function createEchoFilter(
+  spokenPhrases: string[],
+  onToken: (token: string, last: boolean) => void
+): (token: string, last: boolean) => void {
+  const facts = spokenPhrases
+    .flatMap((phrase) => phrase.split(","))
+    .map(toComparable)
+    .filter((fact) => fact.length >= 7);
+  const isEcho = (sentence: string) => {
+    const comparable = toComparable(sentence);
+    return facts.some((fact) => comparable.includes(fact));
+  };
+  let buffer = "";
+  let passing = false;
+
+  return (token, last) => {
+    if (passing) {
+      onToken(token, last);
+      return;
+    }
+    buffer += token;
+    for (;;) {
+      const sentence = /^\s*[^.!?]*[.!?]+(?=\s)/.exec(buffer)?.[0];
+      if (!sentence) break;
+      if (!isEcho(sentence)) {
+        passing = true;
+        break;
       }
-      if (buffer.length > 0) {
-        const out = buffer;
-        buffer = "";
-        state = "passthrough";
-        onSpoken(out);
-      }
+      buffer = buffer.slice(sentence.length).trimStart();
+    }
+    if (last && !passing && isEcho(buffer)) {
+      buffer = "";
+    }
+    if (passing || last || buffer.length > ECHO_BUFFER_LIMIT) {
+      passing = true;
+      onToken(buffer, last);
+      buffer = "";
     }
   };
 }
@@ -549,6 +581,9 @@ export async function streamCallerReply(params: {
   if (prefixEmitted) {
     onToken(prefix, false);
   }
+  const onReplyToken = prefixEmitted
+    ? createEchoFilter(plan.requiredPhrases, onToken)
+    : onToken;
 
   if (groqKey) {
     const ok = await tryGroqStream(
@@ -557,7 +592,7 @@ export async function streamCallerReply(params: {
       signal,
       groqTtftMs,
       totalTimeoutMs,
-      onToken,
+      onReplyToken,
       onRevealTags
     );
     if (ok || signal.aborted) return "groq";
@@ -571,22 +606,15 @@ export async function streamCallerReply(params: {
       geminiTtftMs,
       totalTimeoutMs,
       hedgeDelayMs,
-      onToken,
+      onReplyToken,
       onRevealTags
     );
     if (ok || signal.aborted) return "gemini";
   }
 
-  let fallbackText = formatPhoneDigitsForSpeech(normalizeForSpeech(plan.deterministicReply));
-  if (prefixEmitted && plan.requiredPhrases.length > 0) {
-    const rawPrefix = `${plan.requiredPhrases.join(", ")}. `;
-    const normalizedPrefix = formatRequiredFactsPrefix(plan.requiredPhrases);
-    if (fallbackText.startsWith(normalizedPrefix)) {
-      fallbackText = fallbackText.slice(normalizedPrefix.length);
-    } else if (fallbackText.startsWith(rawPrefix)) {
-      fallbackText = fallbackText.slice(rawPrefix.length);
-    }
-  }
-  await streamTextChunks(fallbackText, signal, chunkDelayMs, onToken);
+  const fallbackText = formatPhoneDigitsForSpeech(
+    normalizeForSpeech(plan.deterministicReply)
+  );
+  await streamTextChunks(fallbackText, signal, chunkDelayMs, onReplyToken);
   return "scripted-fallback";
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
+  createEchoFilter,
   resetProviderCooldowns,
   streamCallerReply
 } from "../src/worker/llm-gateway";
@@ -301,5 +302,44 @@ describe("llm-gateway cooldown and stream timeout hardening", () => {
     expect(spokenBeforeModelAnswered).toContain("418 Oak Street, Apartment 4B");
     expect(tokens.join("")).toContain("Please hurry!");
     expect(tokens.join("").match(/418 Oak Street/g)).toHaveLength(1);
+  });
+
+  it.each([
+    ["418 Oak Street, Apartment 4B! Hurry, it is spreading!", "Hurry, it is spreading!"],
+    ["It is four eighteen Oak Street, apartment four B. Please hurry!", "Please hurry!"],
+    ["Oh god, it is 555-0148. Five five five, zero one four eight! Hurry!", "Hurry!"],
+    ["The smoke is getting thick! Hurry!", "The smoke is getting thick! Hurry!"],
+    ["I am at 418 Oak Street, Apartment 4B", ""]
+  ])("drops opening sentences that repeat spoken facts: %s", (reply, expected) => {
+    let spoken = "";
+    let ended = 0;
+    const speak = createEchoFilter(
+      ["418 Oak Street, Apartment 4B", "555-0148"],
+      (token, last) => {
+        spoken += token;
+        if (last) ended += 1;
+      }
+    );
+    for (const chunk of reply.match(/.{1,7}/g) ?? []) speak(chunk, false);
+    speak("", true);
+    expect(spoken).toBe(expected);
+    expect(ended).toBe(1);
+  });
+
+  it("does not repeat the fact when a slow model falls back to scripted dialogue", async () => {
+    globalThis.fetch = ((_input: unknown, init?: RequestInit) =>
+      geminiReplyAfter(5_000, "Too late.", init?.signal)) as typeof fetch;
+    const tokens: string[] = [];
+    const provider = await streamCallerReply({
+      plan: makeSamplePlan(),
+      env: { GEMINI_API_KEY: "test-gemini" },
+      signal: new AbortController().signal,
+      chunkDelayMs: 0,
+      ttftTimeoutMs: 40,
+      onToken: (tok) => tokens.push(tok)
+    });
+    expect(provider).toBe("scripted-fallback");
+    expect(tokens.join("").match(/418 Oak Street/g)).toHaveLength(1);
+    expect(tokens.join("").length).toBeGreaterThan(40);
   });
 });

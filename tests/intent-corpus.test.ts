@@ -219,6 +219,23 @@ describe("Natural spoken intent corpus, reveal tags, and speech digits", () => {
     expect(spokenB).toBe("");
   });
 
+  it("removes a reveal tag that arrives in the middle of a reply", () => {
+    const unlocked: FactKey[] = [];
+    let spoken = "";
+    const parser = createRevealTagParser(
+      (keys) => unlocked.push(...keys),
+      (chunk) => {
+        spoken += chunk;
+      }
+    );
+    for (const chunk of ["555-0148. [", "[H", "]] The flames", " are rising!"]) {
+      parser.push(chunk);
+    }
+    parser.finish();
+    expect(unlocked).toEqual(["hazard"]);
+    expect(spoken).toBe("555-0148. The flames are rising!");
+  });
+
   it("unlocks location via AI reveal tag and releases staged units", () => {
     const t0 = 1_700_000_000_000;
     let state = startSession(
