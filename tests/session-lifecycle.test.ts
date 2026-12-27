@@ -127,6 +127,30 @@ describe("live session turn-taking and data retention", () => {
     ]);
   });
 
+  it("gives the dispatcher time to finish a greeting before the caller starts", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const connectedAtMs = Date.UTC(2027, 0, 5, 12);
+    vi.setSystemTime(connectedAtMs);
+    const relay = new FakeSocket(["relay", "mode:pstn"]);
+    const fake = createFakeContext([relay]);
+    const session = new CallSessionDO(fake.ctx as never, {} as never);
+    await session.initSession(BOARD_ID, "123456", "grease-fire-oak", "pstn");
+    await session.webSocketMessage(
+      relay as never,
+      JSON.stringify({ type: "setup", customParameters: { boardId: BOARD_ID } })
+    );
+
+    vi.setSystemTime(connectedAtMs + 4_000);
+    await session.alarm();
+    await fake.settle();
+    expect(relay.sent).toEqual([]);
+
+    vi.setSystemTime(connectedAtMs + 5_000);
+    await session.alarm();
+    await fake.settle();
+    expect(relay.sent.join("")).toContain("Oh god");
+  });
+
   it("never lets keypad tones override speech-only barge-in", async () => {
     const call = await startAnsweredCall();
     await call.say("Turn the burner off and step back.");

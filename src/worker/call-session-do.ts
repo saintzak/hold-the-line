@@ -36,6 +36,8 @@ import {
 import { getScenario } from "./scenarios";
 
 const RETENTION_PURGE_MS = 24 * 60 * 60 * 1000;
+// Long enough to say "911, what is your emergency?" and for Twilio to report it.
+const OPENING_ANSWER_WINDOW_MS = 4_500;
 
 export class CallSessionDO extends DurableObject<AppEnv> {
   private activeGenerationAbort: AbortController | null = null;
@@ -618,7 +620,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       );
       if (deferOpening) {
         this.setPendingTurnFullText(null);
-        this.setOpeningPendingUntilMs(Date.now() + 2800);
+        this.setOpeningPendingUntilMs(Date.now() + OPENING_ANSWER_WINDOW_MS);
         this.saveState(state);
         this.broadcastSnapshot(state);
         this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + 1000));
