@@ -56,6 +56,8 @@ describe("Twilio ConversationRelay TwiML, voices, handoff loop, and judging-wind
     expect(xml).toContain('interruptSensitivity="low"');
     expect(xml).toContain('echoPromptFiltering="true"');
     expect(xml).toContain('dtmfDetection="true"');
+    // Without this, Twilio may drop keys pressed while the caller is speaking.
+    expect(xml).toContain('reportInputDuringAgentSpeech="dtmf"');
     expect(xml).toContain(`voice="${voiceForScenario("lost-child-redwood")}"`);
     expect(xml).toContain('<Parameter name="origin" value="https://hold-the-line.example" />');
   });

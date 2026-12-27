@@ -243,7 +243,7 @@ export function buildConversationRelayTwiml(params: {
   <Connect action="${escapeXml(actionUrl)}">
     <ConversationRelay url="${escapeXml(
       relayUrl
-    )}" interruptible="speech" interruptSensitivity="low" echoPromptFiltering="true" dtmfDetection="true" turnDetection="true" turnMinSilence="500" ttsProvider="ElevenLabs" voice="${escapeXml(
+    )}" interruptible="speech" interruptSensitivity="low" echoPromptFiltering="true" dtmfDetection="true" reportInputDuringAgentSpeech="dtmf" turnDetection="true" turnMinSilence="500" ttsProvider="ElevenLabs" voice="${escapeXml(
       voice
     )}" elevenlabsTextNormalization="on" hints="${escapeXml(params.hints)}">
       <Parameter name="boardId" value="${escapeXml(params.boardId)}" />

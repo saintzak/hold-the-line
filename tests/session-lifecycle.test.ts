@@ -151,6 +151,112 @@ describe("live session turn-taking and data retention", () => {
     expect(relay.sent.join("")).toContain("Oh god");
   });
 
+  async function connectPhone(env: object = {}, leaseId?: string) {
+    const relay = new FakeSocket(["relay", "mode:pstn"]);
+    const fake = createFakeContext([relay]);
+    const session = new CallSessionDO(fake.ctx as never, env as never);
+    const deliver = async (message: object) => {
+      await session.webSocketMessage(relay as never, JSON.stringify(message));
+      await fake.settle();
+    };
+    await session.initSession(BOARD_ID, "123456", "grease-fire-oak", "pstn");
+    await deliver({
+      type: "setup",
+      customParameters: {
+        boardId: BOARD_ID,
+        origin: "https://hold-the-line.example",
+        ...(leaseId ? { leaseId } : {})
+      }
+    });
+    const say = (voicePrompt: string) =>
+      deliver({ type: "prompt", voicePrompt, last: true });
+    return { relay, fake, session, deliver, say };
+  }
+
+  const played = (relay: FakeSocket) =>
+    relay.sent
+      .map((raw) => JSON.parse(raw) as { type: string; source?: string })
+      .filter((message) => message.type === "play")
+      .map((message) => message.source);
+
+  it("holds the radio cue until the caller stops talking", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const startedAtMs = Date.UTC(2027, 0, 5, 12);
+    vi.setSystemTime(startedAtMs);
+    const call = await connectPhone();
+    await call.say("911, what is your emergency?");
+
+    vi.setSystemTime(startedAtMs + 3_000);
+    await call.deliver({ type: "dtmf", digit: "3" });
+    expect((await call.session.getSnapshot(BOARD_ID)).dtmfLog).toHaveLength(1);
+    expect(played(call.relay)).toEqual([]);
+
+    await call.deliver({
+      type: "interrupt",
+      utteranceUntilInterrupt: "Oh god please help me",
+      durationUntilInterruptMs: 2_400
+    });
+    vi.setSystemTime(startedAtMs + 6_000);
+    await call.session.alarm();
+    expect(played(call.relay)).toEqual([
+      "https://hold-the-line.example/audio/radio-dispatch.mp3"
+    ]);
+  });
+
+  it("keeps the opening line when a greeting arrives in two halves", async () => {
+    const call = await connectPhone();
+    await call.say("911.");
+    await call.deliver({
+      type: "interrupt",
+      utteranceUntilInterrupt: "",
+      durationUntilInterruptMs: 120
+    });
+    await call.say("What is your emergency?");
+
+    const snapshot = await call.session.getSnapshot(BOARD_ID);
+    expect(linesBy("dispatcher", snapshot)).toEqual(["911. What is your emergency?"]);
+    expect(linesBy("caller", snapshot)).toHaveLength(1);
+    expect(linesBy("caller", snapshot)[0]).toContain("Oh god please help me");
+    expect(snapshot.interruptCount).toBe(0);
+  });
+
+  it("answers a real question that follows the greeting instead of replaying the opening", async () => {
+    const call = await connectPhone();
+    await call.say("911.");
+    await call.deliver({
+      type: "interrupt",
+      utteranceUntilInterrupt: "",
+      durationUntilInterruptMs: 0
+    });
+    await call.say("What is your exact address?");
+    const snapshot = await call.session.getSnapshot(BOARD_ID);
+    expect(snapshot.facts.location.unlocked).toBe(true);
+    expect(linesBy("caller", snapshot).at(-1)).toContain("418 Oak Street");
+  });
+
+  it("keeps the review when a call tick fires while a hang-up is still closing", async () => {
+    let finishRelease = () => {};
+    const guard = {
+      releaseLiveCall: () =>
+        new Promise<void>((resolve) => {
+          finishRelease = resolve;
+        })
+    };
+    const call = await connectPhone(
+      { BUDGET_GUARD_DO: { getByName: () => guard } },
+      "lease-1"
+    );
+    const closing = call.session.webSocketClose(call.relay as never, 1000, "hangup");
+    await call.session.alarm();
+    finishRelease();
+    await closing;
+    const snapshot = await call.session.getSnapshot(BOARD_ID);
+    expect(snapshot.status).toBe("COMPLETED");
+    expect(snapshot.debrief).not.toBeNull();
+    expect(call.fake.count("session_state")).toBe(1);
+    expect(call.fake.alarmAtMs).toBeGreaterThan(Date.now() + 23 * HOUR_MS);
+  });
+
   it("never lets keypad tones override speech-only barge-in", async () => {
     const call = await startAnsweredCall();
     await call.say("Turn the burner off and step back.");

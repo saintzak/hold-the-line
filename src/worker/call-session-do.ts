@@ -9,7 +9,7 @@ import type {
   SessionSnapshot
 } from "../shared/protocol";
 import type { AppEnv } from "./budget-guard-do";
-import { isNoisePrompt } from "./intent-extractor";
+import { extractDispatcherIntent, isNoisePrompt } from "./intent-extractor";
 import {
   normalizeForSpeech,
   streamCallerReply,
@@ -38,6 +38,11 @@ import { getScenario } from "./scenarios";
 const RETENTION_PURGE_MS = 24 * 60 * 60 * 1000;
 // Long enough to say "911, what is your emergency?" and for Twilio to report it.
 const OPENING_ANSWER_WINDOW_MS = 4_500;
+// An interruption this short means the reply never became audible.
+const UNHEARD_REPLY_MAX_MS = 300;
+const GREETING_CONTINUES_MS = 1_500;
+// Speech end is an estimate that starts before the audio does.
+const CUE_QUIET_MARGIN_MS = 2_500;
 
 export class CallSessionDO extends DurableObject<AppEnv> {
   private activeGenerationAbort: AbortController | null = null;
@@ -47,7 +52,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     requiredPhrases: string[];
     tokenSent: boolean;
     unheard: boolean;
+    openingStartedAtMs?: number;
   } | null = null;
+  private pendingCue: string | null = null;
 
   constructor(ctx: DurableObjectState, env: AppEnv) {
     super(ctx, env);
@@ -236,6 +243,94 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
   }
 
+  private async scheduleRetentionPurge(): Promise<void> {
+    const purgeAtMs = Date.now() + RETENTION_PURGE_MS;
+    this.setMeta("purgeAtMs", String(purgeAtMs));
+    await this.ctx.storage.setAlarm(purgeAtMs);
+  }
+
+  /** Sends a sound effect only while the caller is quiet, because Twilio stops speech to play it. */
+  private playCue(file: string): void {
+    const snap = this.loadState();
+    const publicOrigin = this.getPublicOrigin();
+    if (snap.mode === "sim" || snap.status !== "ACTIVE" || !publicOrigin) {
+      this.pendingCue = null;
+      return;
+    }
+    if (
+      snap.activeCallerTurnId !== null ||
+      Date.now() < (snap.speakingUntilMs ?? 0) + CUE_QUIET_MARGIN_MS
+    ) {
+      this.pendingCue = file;
+      return;
+    }
+    this.pendingCue = null;
+    this.sendRelay({
+      type: "play",
+      source: `${publicOrigin}/audio/${file}`,
+      loop: 1,
+      preemptible: true
+    });
+  }
+
+  private startOpeningMonologue(state: SessionSnapshot, nowMs: number): void {
+    const begun = beginOpeningMonologueTurn(state, nowMs);
+    this.pendingReply = {
+      turnId: begun.turnId,
+      requiredPhrases: [],
+      tokenSent: true,
+      unheard: false,
+      openingStartedAtMs: nowMs
+    };
+    this.setPendingTurnFullText(begun.openingMonologue);
+    this.saveState(begun.state);
+    this.broadcastSnapshot(begun.state);
+    const abort = new AbortController();
+    this.activeGenerationAbort = abort;
+    this.ctx.waitUntil(
+      this.streamOpeningMonologue(
+        begun.turnId,
+        begun.openingMonologue,
+        begun.state.mode,
+        abort
+      )
+    );
+  }
+
+  /**
+   * A greeting such as "911. What is your emergency?" can arrive as two prompts.
+   * The second half belongs to the greeting, so the opening line must survive it.
+   */
+  private continueGreeting(fragment: string, nowMs: number): boolean {
+    const prior = this.pendingReply;
+    if (prior?.openingStartedAtMs === undefined) return false;
+    const stillGreeting =
+      prior.unheard || nowMs - prior.openingStartedAtMs < GREETING_CONTINUES_MS;
+    const current = this.loadState();
+    const { intents } = extractDispatcherIntent(
+      fragment,
+      getScenario(current.scenarioId)
+    );
+    const givesWork = intents.some(
+      (intent) => intent.startsWith("ASK_") || intent === "SAFETY_DIRECTIVE"
+    );
+    if (!stillGreeting || givesWork) return false;
+
+    const greeting = current.transcript.findLast(
+      (entry) => entry.speaker === "dispatcher"
+    );
+    if (greeting) {
+      greeting.text = sanitizeDispatcherPrompt(`${greeting.text} ${fragment}`);
+    }
+    if (prior.unheard) {
+      this.startOpeningMonologue(current, nowMs);
+    } else {
+      this.saveState(current);
+      this.broadcastSnapshot(current);
+    }
+    return true;
+  }
+
   private async purgeExpiredSession(): Promise<void> {
     for (const socket of this.ctx.getWebSockets("board")) {
       try {
@@ -283,6 +378,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
 
     this.abortActiveGeneration();
     this.pendingReply = null;
+    this.pendingCue = null;
     this.setPendingTurnFullText(null);
     this.setActiveLeaseId(null);
     this.setOpeningPendingUntilMs(null);
@@ -300,7 +396,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     );
     this.saveState(created);
     this.broadcastSnapshot(created);
-    await this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS);
+    await this.scheduleRetentionPurge();
     return { ok: true, snapshot: created };
   }
 
@@ -650,7 +746,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const durationMs =
         msg.durationUntilInterruptMs ?? msg.durationUntilInterrupt ?? 0;
       const heardNothing =
-        durationMs <= 0 && (msg.utteranceUntilInterrupt ?? "").trim() === "";
+        durationMs <= UNHEARD_REPLY_MAX_MS &&
+        (msg.utteranceUntilInterrupt ?? "").trim() === "";
       if (heardNothing && this.pendingReply) {
         this.pendingReply.unheard = true;
         this.setPendingTurnFullText(null);
@@ -683,18 +780,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const updated = applyDtmf(current, msg.digit, Date.now());
       this.saveState(updated);
       this.broadcastSnapshot(updated);
-      const publicOrigin = this.getPublicOrigin();
-      if (
-        updated.dtmfLog.length > current.dtmfLog.length &&
-        current.mode !== "sim" &&
-        publicOrigin
-      ) {
-        this.sendRelay({
-          type: "play",
-          source: `${publicOrigin}/audio/radio-dispatch.mp3`,
-          loop: 1,
-          preemptible: true
-        });
+      if (updated.dtmfLog.length > current.dtmfLog.length) {
+        this.playCue("radio-dispatch.mp3");
       }
       return;
     }
@@ -717,21 +804,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
             interrupted: false
           });
         }
-        const begun = beginOpeningMonologueTurn(current, nowMs);
-        this.setPendingTurnFullText(begun.openingMonologue);
-        this.saveState(begun.state);
-        this.broadcastSnapshot(begun.state);
-
-        const abort = new AbortController();
-        this.activeGenerationAbort = abort;
-        this.ctx.waitUntil(
-          this.streamOpeningMonologue(
-            begun.turnId,
-            begun.openingMonologue,
-            begun.state.mode,
-            abort
-          )
-        );
+        this.startOpeningMonologue(current, nowMs);
         return;
       }
       const promptReceivedAtMs = Date.now();
@@ -742,6 +815,9 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           activeSnap.lastActivityAtMs = promptReceivedAtMs;
           this.saveState(activeSnap);
         }
+        return;
+      }
+      if (this.continueGreeting(cleanedPrompt, promptReceivedAtMs)) {
         return;
       }
       this.abortActiveGeneration();
@@ -849,7 +925,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.saveState(next);
       this.broadcastSnapshot(next);
       this.ctx.waitUntil(
-        this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS)
+        this.scheduleRetentionPurge()
       );
       return;
     }
@@ -881,7 +957,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.saveState(next);
       this.broadcastSnapshot(next);
       this.ctx.waitUntil(
-        this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS)
+        this.scheduleRetentionPurge()
       );
       return;
     }
@@ -900,7 +976,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         handoffData: this.buildHandoffData(done, "MANUAL_END")
       });
       this.ctx.waitUntil(this.releaseLiveLease(done.elapsedMs));
-      this.ctx.waitUntil(this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS));
+      this.ctx.waitUntil(this.scheduleRetentionPurge());
     }
   }
 
@@ -952,7 +1028,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
           this.saveState(done);
           this.broadcastSnapshot(done);
           await this.releaseLiveLease(done.elapsedMs);
-          await this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS);
+          await this.scheduleRetentionPurge();
         } else {
           await this.releaseLiveLease(current.elapsedMs);
         }
@@ -966,7 +1042,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
   }
 
   async alarm(): Promise<void> {
-    let current = this.loadState();
+    const current = this.loadState();
 
     if (current.status === "IDLE") {
       const nowMs = Date.now();
@@ -980,7 +1056,15 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     }
 
     if (current.status === "COMPLETED" && current.pendingEndAtMs === null) {
-      await this.purgeExpiredSession();
+      // The last call tick can still fire here right after a hang-up.
+      const purgeAtMs = Number(this.getMeta("purgeAtMs"));
+      if (!purgeAtMs) {
+        await this.scheduleRetentionPurge();
+      } else if (Date.now() < purgeAtMs) {
+        await this.ctx.storage.setAlarm(purgeAtMs);
+      } else {
+        await this.purgeExpiredSession();
+      }
       return;
     }
 
@@ -989,21 +1073,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       const nowMs = Date.now();
       if (nowMs >= openingUntilMs) {
         this.setOpeningPendingUntilMs(null);
-        const begun = beginOpeningMonologueTurn(current, nowMs);
-        current = begun.state;
-        this.setPendingTurnFullText(begun.openingMonologue);
-        this.saveState(current);
-        this.broadcastSnapshot(current);
-        const abort = new AbortController();
-        this.activeGenerationAbort = abort;
-        this.ctx.waitUntil(
-          this.streamOpeningMonologue(
-            begun.turnId,
-            begun.openingMonologue,
-            current.mode,
-            abort
-          )
-        );
+        this.startOpeningMonologue(current, nowMs);
       }
       await this.ctx.storage.setAlarm(Date.now() + 1000);
       return;
@@ -1015,14 +1085,10 @@ export class CallSessionDO extends DurableObject<AppEnv> {
       this.broadcastSnapshot(outcome.state);
     }
 
-    const publicOrigin = this.getPublicOrigin();
-    if (outcome.playSfx === "siren" && current.mode !== "sim" && publicOrigin) {
-      this.sendRelay({
-        type: "play",
-        source: `${publicOrigin}/audio/siren-approach.mp3`,
-        loop: 1,
-        preemptible: true
-      });
+    const cue =
+      outcome.playSfx === "siren" ? "siren-approach.mp3" : this.pendingCue;
+    if (cue) {
+      this.playCue(cue);
     }
 
     if (outcome.unpromptedSpeech) {
@@ -1055,7 +1121,7 @@ export class CallSessionDO extends DurableObject<AppEnv> {
         )
       });
       await this.releaseLiveLease(outcome.state.elapsedMs);
-      await this.ctx.storage.setAlarm(Date.now() + RETENTION_PURGE_MS);
+      await this.scheduleRetentionPurge();
       return;
     }
 
