@@ -114,6 +114,19 @@ describe("live session turn-taking and data retention", () => {
     );
   });
 
+  it("leaves instantly spoken facts out of the AI response time", async () => {
+    const call = await startAnsweredCall({ GEMINI_API_KEY: "test-gemini" });
+    const before = (await call.snapshot()).turnLatenciesMs?.length ?? 0;
+    await call.say("What is your exact address?");
+    await call.fake.settle();
+    expect(linesBy("caller", await call.snapshot()).at(-1)).toContain("418 Oak Street");
+    expect((await call.snapshot()).turnLatenciesMs).toHaveLength(before);
+
+    await call.say("Turn the burner off and step back.");
+    await call.fake.settle();
+    expect((await call.snapshot()).turnLatenciesMs).toHaveLength(before + 1);
+  });
+
   it("keeps turns separate once the caller has been heard", async () => {
     const call = await startAnsweredCall();
     await call.say("What is your exact address?");

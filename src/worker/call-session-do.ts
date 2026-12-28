@@ -616,7 +616,8 @@ export class CallSessionDO extends DurableObject<AppEnv> {
     );
     const delayMs = mode === "sim" ? 22 : 0;
     let accumulated = "";
-    let latencyRecorded = false;
+    // Requested facts are spoken before the model answers, so they are not AI latency.
+    let latencyRecorded = hasRemoteLlm && plan.requiredPhrases.length > 0;
 
     await streamCallerReply({
       plan,
