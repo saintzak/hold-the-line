@@ -71,6 +71,37 @@ describe("pure view-model derivations", () => {
     expect(doneTape.windowMs).toBeLessThan(90_000);
   });
 
+  it("suggests a line to say, never an instruction that could be read out", () => {
+    for (const mode of ["sim", "pstn", "webrtc", "outbound"] as const) {
+      for (const scenario of config.scenarios) {
+        const snap: SessionSnapshot = structuredClone(activeMonologue);
+        snap.mode = mode;
+        snap.scenarioId = scenario.id;
+        const cutIn = deriveNextAction(snap, config.scenarios, true);
+        expect(cutIn?.issue).toBe("cut-in");
+        const safetyLine = scenario.quickUtterances.find((u) =>
+          u.covers?.includes("safetyDirective")
+        );
+        expect(safetyLine).toBeDefined();
+        expect(cutIn?.primaryUtterance?.id).toBe(safetyLine?.id);
+        expect(cutIn?.promptText).toBe(cutIn?.primaryUtterance?.utterance);
+        expect(cutIn?.promptText).not.toMatch(/space|monologue/i);
+      }
+    }
+  });
+
+  it("does not present the keypad step as something to say", () => {
+    const snap: SessionSnapshot = structuredClone(activeCut);
+    snap.facts.safetyDirective.unlocked = true;
+    snap.units[0]!.status = "STATION";
+    const step = deriveNextAction(snap, config.scenarios, false);
+    expect(step?.issue).toBe("dispatch");
+    expect(step?.primaryUtterance).toBeNull();
+    expect(
+      step?.secondaryUtterances.some((u) => u.id === "oak-status")
+    ).toBe(true);
+  });
+
   it("follows strict protocol order in deriveNextAction", () => {
     const stepCutIn = deriveNextAction(activeMonologue, config.scenarios, true);
     expect(stepCutIn?.issue).toBe("cut-in");

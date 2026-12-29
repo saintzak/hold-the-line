@@ -138,6 +138,12 @@ export function isAllowedNorthAmericanNumber(rawPhone: string): boolean {
   return true;
 }
 
+/**
+ * Twilio reports an error on the browser's device when the token runs out, even
+ * mid-call, so it outlasts the notice, a full conversation and the debrief.
+ */
+export const BROWSER_CALL_TOKEN_TTL_SECONDS = 10 * 60;
+
 export async function mintTwilioVoiceAccessToken(params: {
   accountSid: string;
   apiKeySid: string;
@@ -148,7 +154,7 @@ export async function mintTwilioVoiceAccessToken(params: {
   nowSeconds?: number;
 }): Promise<string> {
   const now = params.nowSeconds ?? Math.floor(Date.now() / 1000);
-  const ttl = params.ttlSeconds ?? 120;
+  const ttl = params.ttlSeconds ?? BROWSER_CALL_TOKEN_TTL_SECONDS;
 
   const header = {
     typ: "JWT",

@@ -11,5 +11,6 @@
     "isolatedModules": true,
     "noEmit": true
   },
-  "include": ["src/worker/**/*", "src/shared/**/*", "tests/**/*", "worker-configuration.d.ts"]
+  "include": ["src/worker/**/*", "src/shared/**/*", "tests/**/*", "worker-configuration.d.ts"],
+  "exclude": ["tests/browser-call.test.ts"]
 }

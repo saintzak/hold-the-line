@@ -981,8 +981,7 @@ export default {
         apiKeySid,
         apiKeySecret,
         twimlAppSid,
-        identity: `dispatcher-${boardId.slice(0, 12)}`,
-        ttlSeconds: 120
+        identity: `dispatcher-${boardId.slice(0, 12)}`
       });
 
       return Response.json({

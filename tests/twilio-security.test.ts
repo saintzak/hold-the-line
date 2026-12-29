@@ -6,6 +6,7 @@ import {
   mintTwilioVoiceAccessToken,
   validateTwilioSignature
 } from "../src/worker/twilio-security";
+import { MAX_CALL_DURATION_MS } from "../src/worker/scenario-engine";
 
 describe("Twilio signature & security guards", () => {
   const authToken = "test_auth_token_1234567890abcdef";
@@ -67,7 +68,7 @@ describe("Twilio signature & security guards", () => {
     expect(isAllowedNorthAmericanNumber("4155550199")).toBe(false);
   });
 
-  it("mints 120s HS256 JWT voice access tokens with identity and app grant", async () => {
+  it("mints HS256 JWT voice access tokens that outlast the longest call", async () => {
     const token = await mintTwilioVoiceAccessToken({
       accountSid: "AC_SAMPLE_TEST_ONLY",
       apiKeySid: "SK_SAMPLE_TEST_ONLY",
@@ -88,7 +89,10 @@ describe("Twilio signature & security guards", () => {
       grants: { identity: string; voice: { outgoing: { application_sid: string } } };
     };
     expect(payload.sub).toBe("AC_SAMPLE_TEST_ONLY");
-    expect(payload.exp - payload.iat).toBe(120);
+    // The notice, the longest conversation and the graded debrief all fit in one token.
+    expect((payload.exp - payload.iat) * 1000).toBeGreaterThanOrEqual(
+      MAX_CALL_DURATION_MS + 120_000
+    );
     expect(payload.grants.identity).toBe("dispatcher-board1234");
     expect(payload.grants.voice.outgoing.application_sid).toBe(
       "AP_SAMPLE_TEST_ONLY"

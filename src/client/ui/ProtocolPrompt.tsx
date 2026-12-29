@@ -18,6 +18,15 @@ export function ProtocolPrompt({
     ? `"${nextAction.promptText}"`
     : nextAction.promptText;
 
+  // The label tells a line to speak apart from something to do.
+  const label = !nextAction.isCaution
+    ? "HOLD"
+    : nextAction.issue === "cut-in"
+      ? "CUT IN"
+      : nextAction.primaryUtterance
+        ? "SAY"
+        : "NEXT";
+
   return (
     <div
       data-hairline
@@ -38,7 +47,7 @@ export function ProtocolPrompt({
             nextAction.isCaution ? "text-caution" : "text-ink-3"
           }`}
         >
-          {nextAction.isCaution ? "NEXT" : "HOLD"}
+          {label}
         </span>
 
         {clickablePrimary ? (

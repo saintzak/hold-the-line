@@ -49,7 +49,11 @@ export async function startTwilioWebRtcCall(args: {
     args.onDisconnected();
   };
 
+  // An answered call keeps its own audio connection and reports its own end.
+  // Destroying the device would hang up on someone who is still talking.
+  let answered = false;
   device.on?.("error", () => {
+    if (answered) return;
     cleanup();
     args.onError("WebRTC voice device disconnected.");
   });
@@ -62,6 +66,9 @@ export async function startTwilioWebRtcCall(args: {
     }
   });
 
+  call.on?.("accept", () => {
+    answered = true;
+  });
   call.on?.("disconnect", cleanup);
   call.on?.("error", () => {
     cleanup();

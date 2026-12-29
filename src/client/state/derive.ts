@@ -279,12 +279,13 @@ export function deriveNextAction(
     quickUtterances.find((u) => u.covers?.includes(target)) ?? null;
 
   if (issue === "cut-in") {
+    const opener =
+      findUtteranceFor("safetyDirective") ?? quickUtterances[0] ?? null;
     return {
       issue,
-      promptText:
-        "Interrupt the opening monologue (press Space) to take control of the call.",
-      primaryUtterance: null,
-      secondaryUtterances: quickUtterances,
+      promptText: opener?.utterance ?? "Talk over the caller to take control.",
+      primaryUtterance: opener,
+      secondaryUtterances: quickUtterances.filter((u) => u.id !== opener?.id),
       actionDigit: null,
       isCaution: true
     };
@@ -292,14 +293,11 @@ export function deriveNextAction(
 
   if (issue === "dispatch") {
     const digit = primaryUnit?.dtmfDigit ?? "1";
-    const statusUtterance = findUtteranceFor("dispatch");
     return {
       issue,
       promptText: `Dispatch primary unit ${primaryUnitId} quietly: press key ${digit}.`,
-      primaryUtterance: statusUtterance,
-      secondaryUtterances: quickUtterances.filter(
-        (u) => u.id !== statusUtterance?.id
-      ),
+      primaryUtterance: null,
+      secondaryUtterances: quickUtterances,
       actionDigit: digit,
       isCaution: true
     };
