@@ -9,7 +9,7 @@ Instead of putting an AI behind a customer support hotline, **Hold the Line** pu
 ![Hold the Line dispatch console](docs/console-preview.png)
 
 - **Web Console:** https://hold-the-line.hsk-radar-tu.workers.dev
-- **Live phone line and browser call (judges):** The US phone number and access code are in the private Devpost testing instructions. The line stays active through judging.
+- **Live phone line and browser call (judges):** The US phone number and access code are in the private Devpost testing instructions. Live calls run on prepaid credit with a daily limit, so the line can pause during judging. Browser Practice does not use that credit and stays available.
 - **Browser Practice (no login required):** Open the console and click **Answer line** (or press `Space`) to run all 3 emergencies against Cloudflare Durable Objects and live Gemini dialogue.
 
 ### How to Call in 3 Steps
