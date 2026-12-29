@@ -144,7 +144,11 @@ const NEGATIVE_CORPUS: Array<{
   { scenarioId: "grease-fire-oak", text: "Throw water on the pan right now!", forbidden: "SAFETY_DIRECTIVE" },
   { scenarioId: "bridge-collision-harbor", text: "I dispatched patrol to the bridge.", forbidden: "ASK_LOCATION" },
   { scenarioId: "bridge-collision-harbor", text: "Get out of the car and wave them down.", forbidden: "SAFETY_DIRECTIVE" },
-  { scenarioId: "lost-child-redwood", text: "I have the trailhead on my map.", forbidden: "ASK_LOCATION" }
+  { scenarioId: "lost-child-redwood", text: "I have the trailhead on my map.", forbidden: "ASK_LOCATION" },
+  { scenarioId: "grease-fire-oak", text: "Is anyone else in the apartment with you?", forbidden: "ASK_LOCATION" },
+  { scenarioId: "grease-fire-oak", text: "Okay, who else is in the apartment?", forbidden: "ASK_LOCATION" },
+  { scenarioId: "bridge-collision-harbor", text: "Is there anybody walking on the bridge?", forbidden: "ASK_LOCATION" },
+  { scenarioId: "lost-child-redwood", text: "Did anyone see him on the trail?", forbidden: "ASK_LOCATION" }
 ];
 
 describe("Natural spoken intent corpus, reveal tags, and speech digits", () => {
@@ -169,6 +173,14 @@ describe("Natural spoken intent corpus, reveal tags, and speech digits", () => {
         neg.forbidden
       );
     }
+  });
+
+  it("still counts a question about people that asks for the address", () => {
+    const res = extractDispatcherIntent(
+      "Is there anyone who can tell me the street address?",
+      getScenario("grease-fire-oak")
+    );
+    expect(res.intents).toContain("ASK_LOCATION");
   });
 
   it("parses chunk-split [[L,S]] reveal tags cleanly without leaking syntax into speech", () => {

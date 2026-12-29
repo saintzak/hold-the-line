@@ -1098,14 +1098,13 @@ export function computeDebrief(state: SessionSnapshot): DebriefReport {
   const latencies = (state.turnLatenciesMs ?? [])
     .filter((v) => Number.isFinite(v) && v >= 0)
     .sort((a, b) => a - b);
-  const medianLatencyMs =
+  // Nearest rank, so a slow reply is not hidden when a call has only a few.
+  const latencyPercentile = (p: number): number | null =>
     latencies.length > 0
-      ? Math.round(latencies[Math.floor((latencies.length - 1) * 0.5)] ?? 0)
+      ? Math.round(latencies[Math.ceil(latencies.length * p) - 1] ?? 0)
       : null;
-  const p90LatencyMs =
-    latencies.length > 0
-      ? Math.round(latencies[Math.floor((latencies.length - 1) * 0.9)] ?? 0)
-      : null;
+  const medianLatencyMs = latencyPercentile(0.5);
+  const p90LatencyMs = latencyPercentile(0.9);
 
   return {
     totalScore,

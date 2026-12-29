@@ -13,6 +13,18 @@ const LOCATION_REGEXES = [
   /(?:^|[\s,])(địa chỉ|ở đâu|chỗ nào|số nhà|đường nào)(?:$|[\s,.?!])/i
 ];
 
+// "Is anyone else in the apartment?" names a place but asks about people.
+const PEOPLE_QUESTION_REGEX =
+  /^(?:(?:and|so|now|okay|ok|listen|wait)\s+)*(?:(?:is|are|was|were|did|does|do|has|have|can|could)\s+(?:there\s+)?(?:anyone|anybody|someone|somebody|everyone|everybody)|(?:anyone|anybody)|who|how\s+many)\b/i;
+const EXPLICIT_LOCATION_REGEX = /\b(?:address|location|where)\b/i;
+
+function asksForLocation(clause: string): boolean {
+  return (
+    matchesAny(clause, LOCATION_REGEXES) &&
+    (!PEOPLE_QUESTION_REGEX.test(clause) || EXPLICIT_LOCATION_REGEX.test(clause))
+  );
+}
+
 const CALLBACK_REGEXES = [
   /\b(callback|call back|phone number|your number|number you|reach you|cell number|cellphone|digits|contact number)\b/i,
   /(?:^|[\s,])(số điện thoại|số gọi lại|gọi lại)(?:$|[\s,.?!])/i
@@ -146,7 +158,7 @@ export function extractDispatcherIntent(
 
   const questionClauses = clauses.filter(isQuestionClause);
 
-  if (questionClauses.some((clause) => matchesAny(clause.clean, LOCATION_REGEXES))) {
+  if (questionClauses.some((clause) => asksForLocation(clause.clean))) {
     intents.push("ASK_LOCATION");
   }
   if (matchesAny(cleaned, CALLBACK_REGEXES)) {

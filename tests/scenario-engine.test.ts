@@ -15,6 +15,7 @@ import {
   applyDtmf,
   applyInterrupt,
   applyTick,
+  computeDebrief,
   computeUnspokenRemainder,
   createInitialState,
   startSession
@@ -746,5 +747,20 @@ describe("Scenario engine determinism, barge-in, intent matching & timeouts", ()
       (t) => t.speaker === "caller" && t.text.trim().length === 0 && t.id !== second.plan?.turnId
     );
     expect(emptyCallerRows.length).toBe(0);
+  });
+
+  it("reports the slower reply as p90 when a call has only a few AI replies", () => {
+    const { state } = startSession(
+      createInitialState("board-test-00000002", "482911", "grease-fire-oak", "sim", 0),
+      "sim",
+      0
+    );
+    const pair = computeDebrief({ ...state, turnLatenciesMs: [976, 384] });
+    expect(pair.medianLatencyMs).toBe(384);
+    expect(pair.p90LatencyMs).toBe(976);
+
+    const single = computeDebrief({ ...state, turnLatenciesMs: [640] });
+    expect(single.medianLatencyMs).toBe(640);
+    expect(single.p90LatencyMs).toBe(640);
   });
 });
