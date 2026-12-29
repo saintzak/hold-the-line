@@ -108,6 +108,7 @@ export default function FixtureSheet() {
         onAnswerSim={noop}
         onStartWebRtc={noopAsync}
         onTriggerOutbound={noopAsync}
+        boardReady
         webrtcBusy={false}
         errorMessage={null}
       />

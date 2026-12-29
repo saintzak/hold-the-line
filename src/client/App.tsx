@@ -193,6 +193,10 @@ function LiveConsole() {
     };
   }, [clearLiveCallerTurn]);
 
+  // Until the socket is open and the real board has arrived, a click would act
+  // on the placeholder board or be lost.
+  const boardReady =
+    linkState === "linked" && snapshot.linkCode !== FALLBACK_SNAPSHOT.linkCode;
   const clock = useCallClock(snapshot);
   const phase = derivePhase(snapshot);
   phaseRef.current = phase;
@@ -343,7 +347,7 @@ function LiveConsole() {
     caps,
     callerSpeaking,
     onAnswerIdle: () => {
-      if (idleMode === "sim") {
+      if (idleMode === "sim" && boardReady) {
         handleAnswerSim();
       }
     },
@@ -366,6 +370,7 @@ function LiveConsole() {
         onAnswerSim={handleAnswerSim}
         onStartWebRtc={handleStartWebRtc}
         onTriggerOutbound={handleTriggerOutbound}
+        boardReady={boardReady}
         webrtcBusy={webrtcBusy}
         errorMessage={combinedError}
       />

@@ -18,6 +18,7 @@ interface LineQueueProps {
   onAnswerSim: () => void;
   onStartWebRtc: (accessCode: string) => Promise<void>;
   onTriggerOutbound: (accessCode: string, phone: string) => Promise<void>;
+  boardReady: boolean;
   webrtcBusy: boolean;
   errorMessage: string | null;
 }
@@ -50,6 +51,7 @@ export function LineQueue({
   onAnswerSim,
   onStartWebRtc,
   onTriggerOutbound,
+  boardReady,
   webrtcBusy,
   errorMessage
 }: LineQueueProps) {
@@ -113,8 +115,9 @@ export function LineQueue({
                 type="button"
                 role="radio"
                 aria-checked={selected}
+                disabled={!boardReady}
                 onClick={() => onSelectScenario(sc.id)}
-                className={`relative flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition ${
+                className={`relative flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition disabled:cursor-wait ${
                   selected
                     ? "bg-plane-2 text-ink-1"
                     : "bg-plane-1 text-ink-2 hover:bg-plane-2/50"
@@ -233,9 +236,11 @@ export function LineQueue({
             <button
               type="button"
               onClick={onAnswerSim}
-              className="flex h-14 w-full items-center justify-between rounded-[4px] bg-ink-1 px-5 text-sm font-semibold text-plane-0 transition hover:bg-white active:scale-[0.99]"
+              disabled={!boardReady}
+              data-answer-line
+              className="flex h-14 w-full items-center justify-between rounded-[4px] bg-ink-1 px-5 text-sm font-semibold text-plane-0 transition hover:bg-white active:scale-[0.99] disabled:cursor-wait disabled:opacity-60"
             >
-              <span>Answer line</span>
+              <span>{boardReady ? "Answer line" : "Connecting board..."}</span>
               <span className="font-mono text-xs text-plane-2">SPACE</span>
             </button>
             <div className="text-xs text-ink-3">
@@ -314,12 +319,13 @@ export function LineQueue({
                   <div>
                     <div className="text-xs text-ink-3">Board link code</div>
                     <div className="mt-0.5 font-mono text-[20px] leading-tight font-semibold tracking-wider text-ink-1 tabular-nums">
-                      {formatGroupedCode(snapshot.linkCode)}
+                      {boardReady ? formatGroupedCode(snapshot.linkCode) : "--- ---"}
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={handleCopyCode}
+                    disabled={!boardReady}
                     className="inline-flex h-9 items-center gap-1.5 rounded-[4px] border border-hairline bg-plane-1 px-3 text-xs font-medium text-ink-2 transition hover:border-hairline-strong hover:text-ink-1"
                   >
                     {copiedCode ? (
@@ -420,7 +426,7 @@ export function LineQueue({
                 <button
                   type="button"
                   aria-describedby="webrtc-call-notice"
-                  disabled={webrtcBusy || !accessCode.trim()}
+                  disabled={!boardReady || webrtcBusy || !accessCode.trim()}
                   onClick={() => onStartWebRtc(accessCode)}
                   className="flex h-12 w-full items-center justify-center rounded-[4px] bg-ink-1 px-4 text-sm font-semibold text-plane-0 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-40"
                 >

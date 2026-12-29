@@ -140,6 +140,32 @@ test.describe("live simulator keyboard and dispatch flow", () => {
     ).toBeVisible({ timeout: 5000 });
   });
 
+  test("line choice and answering wait until the board is linked", async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/api/session", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+
+    const bridge = page.getByRole("radio", { name: /Disabled vehicle/ });
+    await expect(bridge).toBeDisabled();
+    await expect(page.locator("[data-answer-line]")).toBeDisabled();
+    await page.keyboard.press("Space");
+    await expect(bridge).toBeVisible();
+
+    release();
+    await bridge.click();
+    await expect(bridge).toBeChecked();
+    await page.keyboard.press("Space");
+    await expect(page.locator('[data-row="caller"]').first()).toContainText(
+      "hydroplaned"
+    );
+  });
+
   for (const width of [1366, 390]) {
     test(`browser call shows its notice beside the start button at ${width}px`, async ({
       page
