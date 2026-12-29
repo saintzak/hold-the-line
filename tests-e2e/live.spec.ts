@@ -166,6 +166,23 @@ test.describe("live simulator keyboard and dispatch flow", () => {
     );
   });
 
+  test("the chosen caller answers even before the board confirms the choice", async ({
+    page
+  }) => {
+    await page.routeWebSocket(/\/ws\/board/, (socket) => {
+      const server = socket.connectToServer();
+      socket.onMessage((message) => {
+        setTimeout(() => server.send(message), 1_000);
+      });
+    });
+    await page.goto(baseUrl, { waitUntil: "domcontentloaded" });
+    await page.getByRole("radio", { name: /Missing child/ }).click();
+    await page.keyboard.press("Space");
+    await expect(page.locator('[data-row="caller"]').first()).toContainText(
+      "grandson"
+    );
+  });
+
   for (const width of [1366, 390]) {
     test(`browser call shows its notice beside the start button at ${width}px`, async ({
       page

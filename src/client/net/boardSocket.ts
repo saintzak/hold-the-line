@@ -281,6 +281,10 @@ export function useBoardSocket(
     const ws = wsRef.current;
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(msg));
+      // Answering right after a choice must not start the previous emergency.
+      if (msg.type === "select_scenario") {
+        setSnapshot((prev) => ({ ...prev, scenarioId: msg.scenarioId }));
+      }
     }
   }, []);
 
