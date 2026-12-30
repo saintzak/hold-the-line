@@ -18,17 +18,25 @@ const PEOPLE_QUESTION_REGEX =
   /^(?:(?:and|so|now|okay|ok|listen|wait)\s+)*(?:(?:is|are|was|were|did|does|do|has|have|can|could)\s+(?:there\s+)?(?:anyone|anybody|someone|somebody|everyone|everybody)|(?:anyone|anybody)|who|how\s+many)\b/i;
 const EXPLICIT_LOCATION_REGEX = /\b(?:address|location|where)\b/i;
 
-function asksForLocation(clause: string): boolean {
+export function isPeopleQuestion(clause: string): boolean {
   return (
-    matchesAny(clause, LOCATION_REGEXES) &&
-    (!PEOPLE_QUESTION_REGEX.test(clause) || EXPLICIT_LOCATION_REGEX.test(clause))
+    PEOPLE_QUESTION_REGEX.test(clause) && !EXPLICIT_LOCATION_REGEX.test(clause)
   );
+}
+
+function asksForLocation(clause: string): boolean {
+  return matchesAny(clause, LOCATION_REGEXES) && !isPeopleQuestion(clause);
 }
 
 const CALLBACK_REGEXES = [
   /\b(callback|call back|phone number|your number|number you|reach you|cell number|cellphone|digits|contact number)\b/i,
   /(?:^|[\s,])(số điện thoại|số gọi lại|gọi lại)(?:$|[\s,.?!])/i
 ];
+
+// "We have your number" and "I will call back" mention a number without asking for it.
+const CALLBACK_STATEMENT_REGEX =
+  /\b(?:i|we)(?:'ve)?\s+(?:(?:already|just|do)\s+)*(?:have|got|know|see|found)\s+(?!to\b)|\b(?:i|we)(?:'ll|\s+will|(?:'m|'re|\s+am|\s+are)\s+going\s+to)\s+(?:try\s+to\s+)?(?:call|phone|ring|contact|reach)\b|\b(?:don't|do\s+not)\s+need\b/i;
+const CALL_BACK_ORDER_REGEX = /\bcall back\b(?!\s+(?:number|please)\b)(?!$)/i;
 
 const STATUS_REGEXES = [
   /\b(on the way|on their way|en route|dispatched|dispatching|rolling|fire truck|engine \d+|ambulance|paramedics?|medic \d+|ems|patrol|police|officers?|help is coming)\b/i,
@@ -60,7 +68,7 @@ const DISPATCHER_STATEMENT_REGEX =
   /^(?:i|we)(?:'ve|'re|'m|\s+(?:can|will|have|already|also|just))?\s+(?:know|see|have|found|dispatched|sent)\b/i;
 
 const REQUEST_DIRECTIVE_REGEX =
-  /\b(?:i|we)\s+(?:need|want|have\s+to\s+get|must\s+have)\s+(?:your|the|an|that|to\s+know|to\s+get|to\s+confirm)\b|^(?:your\s+)?(?:exact\s+)?(?:street\s+)?(?:address|location|milepost|trailhead|intersection|cross\s+street)(?:\s+please)?$|\b(?:where\s+are\s+you|where\s+is\s+this|where\s+you\s+at)\b/i;
+  /\b(?:i|we)\s+(?:need|want|have\s+to\s+get|must\s+have)\s+(?:your|the|an|that|to\s+know|to\s+get|to\s+confirm)\b|^(?:(?:your|the)\s+)?(?:exact\s+)?(?:street\s+)?(?:address|location|milepost|trailhead|intersection|cross\s+street)(?:\s+please)?$|\b(?:where\s+are\s+you|where\s+is\s+this|where\s+you\s+at)\b/i;
 
 const QUESTION_CLAUSE_REGEX =
   /^(?:(?:and|so|now|okay|ok|listen|wait|hold on)\s+)*(?:what|where|which|who|whose|whom|how|when|why)\b|^(?:anyone|anybody)\s+(?:hurt|injured|bleeding|trapped|inside|else)\b|\b(?:what|where|which|who|how)\s+(?:is|are|was|were|did|do|does|can|could|will|would|street|address|location|trail|trailhead|bridge|milepost|direction|jacket|pan|fire|lane|number)\b|(?:tell me|ask|confirm|verify|describe)\b[^,;.!?]{0,24}\b(?:what|where|which|who|how|whether)\b|^(?:are|is|were|was|do|does|did|can|could|would|will|have|has)\s+(?:you|there|anyone|anybody|someone|somebody|the|it|he|she|they)\b|(?:^|\b(?:please|just|now|and|then)\s+)(?:tell me|give me|confirm|verify|describe|let me know|repeat|spell)\b|\b(?:can|could|would|need(?:\s+you)?\s+to)\s+(?:you\s+)?(?:tell me|give me|confirm|verify|describe|repeat|spell)\b|(?:^|[\s,])(ở đâu|chỗ nào|đường nào|số nào|bao nhiêu|như thế nào|thế nào|ai)(?:$|[\s,.?!])/i;
@@ -72,12 +80,12 @@ function matchesAny(text: string, patterns: RegExp[]): boolean {
   return patterns.some((re) => re.test(text));
 }
 
-interface ParsedClause {
+export interface ParsedClause {
   raw: string;
   clean: string;
 }
 
-function splitClausesWithMarks(text: string): ParsedClause[] {
+export function splitClausesWithMarks(text: string): ParsedClause[] {
   return text
     .replace(/\?/g, "?\n")
     .split(/[,;.!\n\u2014\u2013]+/)
@@ -88,12 +96,35 @@ function splitClausesWithMarks(text: string): ParsedClause[] {
     .filter((item) => item.clean.length > 0);
 }
 
-function isQuestionClause(clause: ParsedClause): boolean {
+export function isQuestionClause(clause: ParsedClause): boolean {
   if (clause.raw.endsWith("?")) return true;
   if (DISPATCHER_STATEMENT_REGEX.test(clause.clean)) return false;
   return (
     QUESTION_CLAUSE_REGEX.test(clause.clean) ||
     REQUEST_DIRECTIVE_REGEX.test(clause.clean)
+  );
+}
+
+const INFORMATION_QUESTION_REGEX =
+  /^(?:(?:and|so|now|okay|ok|listen|wait)\s+)*(?:is|are|was|were|do|does|did|have|has|any|what|where|which|who|how)\b(?!\s+about\b)/i;
+
+/** Asks for information, unlike "Can you turn it off?", which is an order. */
+export function isInformationQuestion(clause: ParsedClause): boolean {
+  return (
+    clause.raw.endsWith("?") && INFORMATION_QUESTION_REGEX.test(clause.clean)
+  );
+}
+
+/** The clause raises the caller's number as a request, not as a statement. */
+export function asksForCallback(clause: ParsedClause, topic?: RegExp): boolean {
+  const raised = topic
+    ? topic.test(clause.clean)
+    : matchesAny(clause.clean, CALLBACK_REGEXES);
+  if (!raised) return false;
+  return (
+    isQuestionClause(clause) ||
+    (!CALLBACK_STATEMENT_REGEX.test(clause.clean) &&
+      !CALL_BACK_ORDER_REGEX.test(clause.clean))
   );
 }
 
@@ -145,7 +176,10 @@ export function extractDispatcherIntent(
       unsafeClauseFound = true;
       continue;
     }
-    if (matchesAny(clause.clean, scenario.safetyRegexes)) {
+    if (
+      matchesAny(clause.clean, scenario.safetyRegexes) &&
+      !isInformationQuestion(clause)
+    ) {
       safeClauseFound = true;
     }
   }
@@ -161,7 +195,7 @@ export function extractDispatcherIntent(
   if (questionClauses.some((clause) => asksForLocation(clause.clean))) {
     intents.push("ASK_LOCATION");
   }
-  if (matchesAny(cleaned, CALLBACK_REGEXES)) {
+  if (clauses.some((clause) => asksForCallback(clause))) {
     intents.push("ASK_CALLBACK");
   }
   if (

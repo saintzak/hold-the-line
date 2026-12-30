@@ -29,6 +29,8 @@ export interface ScenarioDefinition extends ScenarioSummary {
   incidentLabel: string;
   locationHint: string;
   address: string;
+  /** Matches the address when either side says it out loud. */
+  addressReadbackRegex: RegExp;
   callbackNumber: string;
   hazardSummary: string;
   safetyRuleSummary: string;
@@ -39,6 +41,8 @@ export interface ScenarioDefinition extends ScenarioSummary {
   escalation: ScenarioEscalation;
   arrivalClosingLine: string;
   safetyRegexes: RegExp[];
+  /** Looser orders that count only when the caller model also tags the safety step. */
+  safetyOrderRegexes: RegExp[];
   unsafeRegexes: RegExp[];
   hazardRegexes: RegExp[];
   unitRoutes: ScenarioUnitRoute[];
@@ -79,6 +83,8 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     incidentLabel: "418 Oak St · Apt 4B",
     locationHint: "North Oak Sector · Multi-unit residential",
     address: "418 Oak Street, Apartment 4B",
+    addressReadbackRegex:
+      /\b(?:418|four\s+(?:eighteen|one\s+eight))\b|\boak\s+street\b.*\b(?:4|four)\s?b\b/i,
     callbackNumber: "555-0148",
     hazardSummary: "Stovetop cooking oil flare-up spreading near cabinets",
     safetyRuleSummary:
@@ -108,6 +114,13 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       /\b(lid|cover|smother|baking soda|turn off|shut off|kill the burner|step back|get outside|evacuate)\b/i,
       /\bget out(?:\s+of\s+(?:the\s+)?(?:apartment|kitchen|building|there))?\b|\bleave\s+(?:the\s+)?(?:apartment|kitchen|building)\b|\b(?:close|shut)\s+(?:the\s+)?door\b/i,
       /(?:đừng|không được|không)\s+[^,;.!?]{0,20}(?:đổ|tạt|dùng)\s+nước|đậy nắp|tắt bếp/i
+    ],
+    safetyOrderRegexes: [
+      /\b(?:put|place|slide|set|get|use|grab)\b[^,;.!?]{0,30}\b(?:lid|cover|baking|soda|sheet|tray|top|pan)\b/i,
+      /\b(?:turn|shut|switch|cut|kill)\b[^,;.!?]{0,25}\b(?:off|burner|stove|heat|gas|oven)\b/i,
+      /\b(?:do not|don't|never|no|stop|drop|dump out|set down|put down)\b[^,;.!?]{0,25}\b(?:water|pitcher|throw\w*|pour\w*)\b/i,
+      /\b(?:get|step|stand|move|walk|go|leave)\b[^,;.!?]{0,25}\b(?:out|outside|away|hallway|kitchen)\b/i,
+      /\b(?:step|stand|stay|move|keep)\b[^,;.!?]{0,12}\b(?:back|clear)\b/i
     ],
     unsafeRegexes: [
       /\b(throw|throwing|pour|pouring|dump|dumping|use|using|splash|splashing|put|putting)\b[^,;.!?]{0,25}\bwater\b/i,
@@ -234,6 +247,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     incidentLabel: "Harbor Bridge · MP 6 NB",
     locationHint: "Harbor Viaduct · Fast-lane visibility drop",
     address: "Northbound Harbor Bridge, Milepost 6",
+    addressReadbackRegex: /\bmile\s?(?:post|marker)\s+(?:6|six)\b/i,
     callbackNumber: "555-0192",
     hazardSummary: "Disabled silver sedan sideways in lane 1 with fog traffic",
     safetyRuleSummary:
@@ -261,6 +275,12 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
       /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:get out|step out|unbuckle|leave the car|open\s+(?:the\s+|your\s+)?door|unlock\s+(?:the\s+|your\s+)?door)|stop\s+(?:trying\s+to\s+(?:get out|step out|unbuckle|leave the car)|getting out|stepping out|unbuckling|leaving the car))\b/i,
       /\b(seatbelt|seat belt|buckle|buckled|stay inside|hazards?|flashers?)\b/i,
       /\b(?:stay|remain|keep)\s+(?:right\s+)?(?:in|inside)\s+(?:the\s+|your\s+)?(?:car|vehicle|sedan|seat)\b/i
+    ],
+    safetyOrderRegexes: [
+      /\b(?:stay|remain|keep|sit|wait)\b[^,;.!?]{0,25}\b(?:car|vehicle|inside|put|seat|belt|buckled|still|where you are|doors?)\b/i,
+      /\b(?:do not|don't|never|stop)\b[^,;.!?]{0,25}\b(?:out|doors?|exit|unbuckl\w*|mov\w*|leav\w*|walk\w*)\b/i,
+      /\b(?:put|turn|switch|leave|keep)\b[^,;.!?]{0,20}\b(?:lights?|blinkers?|belt)\b/i,
+      /\block\b[^,;.!?]{0,15}\bdoors?\b/i
     ],
     unsafeRegexes: [
       /\b(get out|step out|unbuckle|take off your seatbelt|wave them down|check the bumper)\b/i
@@ -384,6 +404,7 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     incidentLabel: "Redwood Park · East Boathouse",
     locationHint: "East Basin · Trail & pond perimeter",
     address: "Redwood Park, East Boathouse Trail",
+    addressReadbackRegex: /\bboathouse\s+trail\b/i,
     callbackNumber: "555-0163",
     hazardSummary: "7-year-old boy in yellow rain jacket last seen near pond edge",
     safetyRuleSummary:
@@ -410,6 +431,10 @@ export const SCENARIOS: Record<ScenarioId, ScenarioDefinition> = {
     safetyRegexes: [
       /\b(?:(?:do not|don't|never)\s+(?:(?:ever|even|you|just|try\s+to|go)\s+){0,2}(?:leave|wander|run|sprint|walk away|move|go anywhere|run off|walk off)|stop\s+(?:trying\s+to\s+(?:leave|wander|run|sprint|walk away|move)|leaving|wandering|running|sprinting|walking away|moving))\b/i,
       /\b(stay put|stay there|stay right there|wait at|wait right there|stay where you are|remain at|hold your position|boathouse sign|kiosk)\b/i
+    ],
+    safetyOrderRegexes: [
+      /\b(?:stay|remain|keep|wait|stand|hold|sit)\b[^,;.!?]{0,30}\b(?:put|there|here|still|where you are|position|spot|trailhead|sign|entrance|ground)\b/i,
+      /\b(?:do not|don't|never|stop)\b[^,;.!?]{0,25}\b(?:go\w*|leav\w*|mov\w*|look\w*|search\w*|chas\w*|follow\w*|walk\w*|run\w*)\b/i
     ],
     unsafeRegexes: [
       /\b(sprint|run up|leave the trailhead|walk away from the boathouse)\b/i
