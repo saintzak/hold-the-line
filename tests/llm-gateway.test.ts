@@ -40,7 +40,7 @@ describe("llm-gateway cooldown and stream timeout hardening", () => {
     resetProviderCooldowns();
   });
 
-  it("cools down Gemini on HTTP 404 and skips redundant retries on subsequent turns", async () => {
+  it("cools down both Gemini models on HTTP 404 and skips redundant retries on subsequent turns", async () => {
     let fetchCalls = 0;
     globalThis.fetch = (async () => {
       fetchCalls += 1;
@@ -58,7 +58,7 @@ describe("llm-gateway cooldown and stream timeout hardening", () => {
     });
 
     expect(firstProvider).toBe("scripted-fallback");
-    expect(fetchCalls).toBe(1);
+    expect(fetchCalls).toBe(2);
     expect(firstTokens.join("")).toContain("418 Oak Street, Apartment 4B");
     expect(firstTokens.join("")).not.toMatch(/[\u2014\u2013]/);
 
@@ -72,11 +72,11 @@ describe("llm-gateway cooldown and stream timeout hardening", () => {
     });
 
     expect(secondProvider).toBe("scripted-fallback");
-    expect(fetchCalls).toBe(1);
+    expect(fetchCalls).toBe(2);
     expect(secondTokens.join("")).toContain("418 Oak Street, Apartment 4B");
   });
 
-  it("cools down Gemini on HTTP 429 and falls back to scripted dialogue", async () => {
+  it("cools down both Gemini models on HTTP 429 and falls back to scripted dialogue", async () => {
     let fetchCalls = 0;
     globalThis.fetch = (async () => {
       fetchCalls += 1;
@@ -94,7 +94,7 @@ describe("llm-gateway cooldown and stream timeout hardening", () => {
     });
 
     expect(provider1).toBe("scripted-fallback");
-    expect(fetchCalls).toBe(1);
+    expect(fetchCalls).toBe(2);
     expect(tokens1.join("").length).toBeGreaterThan(10);
 
     const provider2 = await streamCallerReply({
@@ -106,7 +106,7 @@ describe("llm-gateway cooldown and stream timeout hardening", () => {
     });
 
     expect(provider2).toBe("scripted-fallback");
-    expect(fetchCalls).toBe(1);
+    expect(fetchCalls).toBe(2);
   });
 
   it("aborts a stalled Gemini SSE stream via totalTimeoutMs after first token without hanging", async () => {
@@ -282,6 +282,55 @@ describe("llm-gateway cooldown and stream timeout hardening", () => {
     expect(fetchCalls).toBe(2);
     expect(await askGemini(30)).toEqual({ provider: "gemini", text: "Primary." });
     expect(fetchCalls).toBe(3);
+  });
+
+  const PRIMARY = "gemini-3.5-flash-lite";
+  const BACKUP = "gemini-3.1-flash-lite";
+
+  function recordModels(
+    reply: (model: string, signal?: AbortSignal | null) => Promise<Response>
+  ) {
+    const asked: string[] = [];
+    globalThis.fetch = ((input: unknown, init?: RequestInit) => {
+      const model = /models\/([^:]+):/.exec(String(input))?.[1] ?? "";
+      asked.push(model);
+      return reply(model, init?.signal);
+    }) as typeof fetch;
+    return asked;
+  }
+
+  it("asks only the primary model when it answers in time", async () => {
+    const asked = recordModels((_model, signal) => geminiReplyAfter(5, "Quick.", signal));
+    expect((await askGemini(400)).text).toBe("Quick.");
+    expect(asked).toEqual([PRIMARY]);
+  });
+
+  it("asks the backup model, not the primary again, when the primary is slow", async () => {
+    const asked = recordModels((model, signal) =>
+      model === PRIMARY
+        ? geminiReplyAfter(1_200, "Slow.", signal)
+        : geminiReplyAfter(5, "Backup.", signal)
+    );
+    expect((await askGemini(30)).text).toBe("Backup.");
+    expect(asked).toEqual([PRIMARY, BACKUP]);
+  });
+
+  it.each([
+    [429, "rests the primary", [BACKUP]],
+    [503, "asks the primary again next turn", [PRIMARY, BACKUP]]
+  ])("answers from the backup at once on HTTP %i and %s", async (status, _then, nextTurn) => {
+    const asked = recordModels((model, signal) =>
+      model === PRIMARY
+        ? Promise.resolve(new Response("Refused", { status }))
+        : geminiReplyAfter(5, "Backup.", signal)
+    );
+    const startedAt = Date.now();
+    expect((await askGemini(1_200)).text).toBe("Backup.");
+    expect(Date.now() - startedAt).toBeLessThan(600);
+    expect(asked).toEqual([PRIMARY, BACKUP]);
+    asked.length = 0;
+    expect((await askGemini(1_200)).text).toBe("Backup.");
+    expect(asked).toEqual(nextTurn);
   });
 
   it("speaks the requested fact without waiting for the model", async () => {

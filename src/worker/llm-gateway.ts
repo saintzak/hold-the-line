@@ -187,11 +187,14 @@ export const STREAM_TOTAL_TIMEOUT_MS = 8_000;
 const GROQ_TTFT_TIMEOUT_MS = 1_200;
 const GEMINI_TTFT_TIMEOUT_MS = 2_000;
 const GEMINI_HEDGE_DELAY_MS = 750;
+// Gemini limits requests per model, so the backup has its own daily allowance.
+const GEMINI_PRIMARY_MODEL = "gemini-3.5-flash-lite";
+const GEMINI_BACKUP_MODEL = "gemini-3.1-flash-lite";
 const PROVIDER_COOLDOWN_MS = 60_000;
 const providerCooldowns = {
   groqUntil: 0,
-  geminiUntil: 0,
-  geminiHedgeUntil: 0
+  geminiPrimaryUntil: 0,
+  geminiBackupUntil: 0
 };
 
 function shouldCooldownStatus(status: number): boolean {
@@ -206,8 +209,8 @@ function shouldCooldownStatus(status: number): boolean {
 
 export function resetProviderCooldowns(): void {
   providerCooldowns.groqUntil = 0;
-  providerCooldowns.geminiUntil = 0;
-  providerCooldowns.geminiHedgeUntil = 0;
+  providerCooldowns.geminiPrimaryUntil = 0;
+  providerCooldowns.geminiBackupUntil = 0;
 }
 
 export function normalizeForSpeech(text: string): string {
@@ -393,7 +396,8 @@ async function tryGeminiStream(
   onToken: (token: string, last: boolean) => void,
   onRevealTags?: (keys: FactKey[]) => void
 ): Promise<boolean> {
-  if (Date.now() < providerCooldowns.geminiUntil) {
+  const primaryReady = Date.now() >= providerCooldowns.geminiPrimaryUntil;
+  if (!primaryReady && Date.now() < providerCooldowns.geminiBackupUntil) {
     return false;
   }
 
@@ -432,12 +436,11 @@ async function tryGeminiStream(
     return true;
   };
 
-  const runAttempt = async (isHedge: boolean): Promise<void> => {
+  const runAttempt = async (model: string): Promise<void> => {
     const attempt = new AbortController();
     attempts.push(attempt);
     try {
-      const endpoint =
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse";
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
       const res = await fetch(endpoint, {
         method: "POST",
         headers: {
@@ -461,11 +464,11 @@ async function tryGeminiStream(
       });
 
       if (!res.ok || !res.body) {
-        if (shouldCooldownStatus(res.status)) {
+        // 503 is a passing overload, so the model is asked again on the next turn.
+        if (res.status !== 503 && shouldCooldownStatus(res.status)) {
           const until = Date.now() + PROVIDER_COOLDOWN_MS;
-          // A refused backup request must not take the primary path offline.
-          if (isHedge) providerCooldowns.geminiHedgeUntil = until;
-          else providerCooldowns.geminiUntil = until;
+          if (model === GEMINI_BACKUP_MODEL) providerCooldowns.geminiBackupUntil = until;
+          else providerCooldowns.geminiPrimaryUntil = until;
         }
         return;
       }
@@ -505,21 +508,27 @@ async function tryGeminiStream(
     }
   };
 
-  let hedge: Promise<void> | null = null;
-  const hedgeTimer = setTimeout(() => {
+  let backup: Promise<void> | null = null;
+  const startBackup = () => {
     if (
+      backup === null &&
       winner === null &&
       !signal.aborted &&
       !streamController.signal.aborted &&
-      Date.now() >= providerCooldowns.geminiHedgeUntil
+      Date.now() >= providerCooldowns.geminiBackupUntil
     ) {
-      hedge = runAttempt(true);
+      backup = runAttempt(GEMINI_BACKUP_MODEL);
     }
-  }, hedgeDelayMs);
+  };
 
-  await runAttempt(false);
-  clearTimeout(hedgeTimer);
-  if (hedge) await hedge;
+  if (primaryReady) {
+    const hedgeTimer = setTimeout(startBackup, hedgeDelayMs);
+    await runAttempt(GEMINI_PRIMARY_MODEL);
+    clearTimeout(hedgeTimer);
+  }
+  // The primary was refused or gave nothing: ask the backup without waiting.
+  startBackup();
+  if (backup) await backup;
 
   clearTimeout(ttftTimer);
   clearTimeout(totalTimer);
