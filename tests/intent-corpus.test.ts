@@ -248,6 +248,26 @@ describe("Natural spoken intent corpus, reveal tags, and speech digits", () => {
     expect(spoken).toBe("555-0148. The flames are rising!");
   });
 
+  it.each<[string, string[], string, FactKey[]]>([
+    ["single brackets", ["555-0192. ", "[H] My car", " is sideways."], "555-0192. My car is sideways.", ["hazard"]],
+    ["a missing bracket", ["[[S] I put the lid on!"], "I put the lid on!", ["safetyDirective"]],
+    ["an extra bracket in the next chunk", ["[C]", "] Call me back!"], "Call me back!", ["callback"]],
+    ["a stage direction", ["[crying] Please hurry!"], "Please hurry!", []]
+  ])("never speaks brackets the model got wrong: %s", (_name, chunks, expected, keys) => {
+    const unlocked: FactKey[] = [];
+    let spoken = "";
+    const parser = createRevealTagParser(
+      (found) => unlocked.push(...found),
+      (chunk) => {
+        spoken += chunk;
+      }
+    );
+    for (const chunk of chunks) parser.push(chunk);
+    parser.finish();
+    expect(spoken).toBe(expected);
+    expect(unlocked).toEqual(keys);
+  });
+
   it("unlocks location via AI reveal tag and releases staged units", () => {
     const t0 = 1_700_000_000_000;
     let state = startSession(

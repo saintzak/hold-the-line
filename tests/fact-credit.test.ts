@@ -100,6 +100,7 @@ describe("facts are credited only for what the dispatcher said", () => {
     [KITCHEN, "location", "What building are you in?"],
     [KITCHEN, "location", "How does the crew find you?"],
     [KITCHEN, "hazard", "Are the cabinets burning too?"],
+    [KITCHEN, "hazard", "Stay on the phone and tell me what you see."],
     [KITCHEN, "safetyDirective", "Drop that pitcher."],
     [KITCHEN, "safetyDirective", "Kill the heat under it."],
     [BRIDGE, "safetyDirective", "Sit tight inside the car for me."],

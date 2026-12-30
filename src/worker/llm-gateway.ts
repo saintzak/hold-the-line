@@ -45,7 +45,10 @@ export interface RevealTagParser {
   finish: () => void;
 }
 
-/** Removes [[L,C,H,S]] tags wherever the model puts them, so none reach TTS. */
+/**
+ * Removes [[L,C,H,S]] tags wherever the model puts them, so none reach TTS.
+ * The model sometimes writes [H] instead, so single brackets count as a tag too.
+ */
 export function createRevealTagParser(
   onTags: (keys: FactKey[]) => void,
   onSpoken: (chunk: string) => void
@@ -71,7 +74,8 @@ export function createRevealTagParser(
   };
 
   const speak = (text: string) => {
-    const out = trimNext && endsWithSpace ? text.trimStart() : text;
+    const words = text.replaceAll("]", "");
+    const out = trimNext && endsWithSpace ? words.trimStart() : words;
     if (!out) return;
     trimNext = false;
     endsWithSpace = /\s$/.test(out);
@@ -89,21 +93,15 @@ export function createRevealTagParser(
           buffer = buffer.slice(end);
           continue;
         }
-        if (buffer.length === 1) return;
-        if (buffer[1] !== "[") {
-          speak("[");
-          buffer = buffer.slice(1);
-          continue;
-        }
-        const close = buffer.indexOf("]]");
+        const close = buffer.indexOf("]");
         if (close >= 0) {
-          parseAndEmit(buffer.slice(2, close));
-          buffer = buffer.slice(close + 2);
+          parseAndEmit(buffer.slice(1, close));
+          buffer = buffer.slice(close + 1);
           trimNext = true;
           continue;
         }
         if (buffer.length <= 20) return;
-        buffer = buffer.slice(2);
+        buffer = buffer.replace(/^\[+/, "");
       }
     },
     finish() {

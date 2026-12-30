@@ -22,7 +22,7 @@ const FIND_CALLER_TOPIC =
   /\b(?:find|locate|get\s+to|come\s+to)\s+you\b|\byour\s+(?:exact\s+)?(?:address|location|position)\b/i;
 
 const HAZARD_TOPIC =
-  /\b(?:happen(?:ed|ing)?|going\s+on|burn\w*|fire|smoke|flames?|hurt|injur\w*|anyone|anybody|someone|alone|trapped|spread\w*|wearing|wore|clothes|clothing|looks?|describe|age|old|tall|hair|colou?r|direction|lane|airbags?|fuel|leak\w*|traffic|block\w*)\b|\bhave\s+on\b|\btell\s+me\s+about\b|\bare\s+you\s+(?:okay|ok|alright|safe)\b/i;
+  /\b(?:happen(?:ed|ing)?|going\s+on|burn\w*|fire|smoke|flames?|hurt|injur\w*|anyone|anybody|someone|alone|trapped|spread\w*|wearing|wore|clothes|clothing|looks?|describe|age|old|tall|hair|colou?r|direction|lane|airbags?|fuel|leak\w*|traffic|block\w*)\b|\bhave\s+on\b|\btell\s+me\s+about\b|\byou\s+see\b|\bare\s+you\s+(?:okay|ok|alright|safe)\b/i;
 
 const LINE_REASSURANCE =
   /\b(?:on\s+the\s+(?:line|phone)|with\s+me|stay\s+calm)\b/i;
